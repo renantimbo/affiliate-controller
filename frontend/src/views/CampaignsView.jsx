@@ -42,6 +42,23 @@ export default function CampaignsView({
       entries: d.entries.filter((e) => e.campaignId !== id),
     }));
   };
+
+  /** Busca o histórico de uma campanha (desde a criação) e devolve os campos já mesclados/cortados. */
+  const fetchCampaignHistory = async (c) => {
+    const link = c.googleAdsLink;
+    const startIso = c.createdAt ? isoLocalDate(new Date(c.createdAt)) : null;
+    const { rows, currency } = await getMetrics(
+      link.connectionId, link.mccId, link.customerId,
+      { ...historyDateRange(startIso), campaignId: link.campaignId, campaignName: link.campaignName },
+    );
+    const merged = mergeHistory(c.history, rows);
+    return {
+      currency: currency || c.currency,
+      history: startIso ? merged.filter((r) => r.date >= startIso) : merged,
+      count: rows.length,
+    };
+  };
+
   const runDiscovery = async () => {
     if (discovering) return;
     setDiscovering(true);
@@ -52,8 +69,27 @@ export default function CampaignsView({
       )).filter(Boolean);
 
       const discovered = synced.flatMap(flattenCampaigns).filter((c) => !isIgnoredCampaignName(c.campaignName));
+      const metaSynced = discovered.length > 0 ? trimHistoryToStart(syncCampaignMeta(campaigns, discovered)) : campaigns;
       if (discovered.length > 0) {
-        setData((d) => ({ ...d, campaigns: trimHistoryToStart(syncCampaignMeta(d.campaigns, discovered)) }));
+        setData((d) => ({ ...d, campaigns: metaSynced }));
+      }
+
+      // Atualiza o histórico das campanhas ativas que já existem (a criação de campanha
+      // nova já busca o histórico dela; isso cobre as que já tinham card antes).
+      const activeExisting = metaSynced.filter((c) => c.status === 'ativo' && c.googleAdsLink?.connectionId && c.googleAdsLink?.customerId);
+      const refreshed = await Promise.all(activeExisting.map(async (c) => {
+        try {
+          return { id: c.id, ...(await fetchCampaignHistory(c)) };
+        } catch (e) {
+          return null;
+        }
+      }));
+      const refreshedById = new Map(refreshed.filter(Boolean).map((r) => [r.id, r]));
+      if (refreshedById.size > 0) {
+        setData((d) => ({
+          ...d,
+          campaigns: d.campaigns.map((c) => (refreshedById.has(c.id) ? { ...c, ...refreshedById.get(c.id) } : c)),
+        }));
       }
 
       const existingKeys = new Set(campaigns.map(campaignLinkKey).filter(Boolean));
@@ -65,8 +101,11 @@ export default function CampaignsView({
         return true;
       });
 
+      const parts = [];
+      if (!synced.length) parts.push('Nenhuma conexão Google Ads sincronizada.');
+      if (refreshedById.size > 0) parts.push(`histórico de ${refreshedById.size} campanha(s) ativa(s) atualizado`);
       if (newlyFound.length === 0) {
-        setDiscoveryMsg(synced.length ? 'Status das campanhas atualizado. Nenhuma campanha nova encontrada.' : 'Nenhuma conexão Google Ads sincronizada.');
+        setDiscoveryMsg(parts.length ? `${parts.join(', ')}.` : 'Status das campanhas atualizado. Nenhuma campanha nova encontrada.');
       } else {
         const newCampaigns = await Promise.all(newlyFound.map(async (found) => {
           const base = buildCampaignFromDiscovered(found);
@@ -81,7 +120,8 @@ export default function CampaignsView({
           }
         }));
         setData((d) => ({ ...d, campaigns: [...newCampaigns, ...d.campaigns] }));
-        setDiscoveryMsg(`${newCampaigns.length} campanha(s) nova(s) criada(s) a partir do Google Ads.`);
+        parts.push(`${newCampaigns.length} campanha(s) nova(s) criada(s)`);
+        setDiscoveryMsg(`${parts.join(', ')}.`);
       }
     } catch (e) {
       setDiscoveryMsg(e.message);
@@ -114,20 +154,12 @@ export default function CampaignsView({
     setBusy((b) => ({ ...b, [c.id]: true }));
     setMsgs((m) => ({ ...m, [c.id]: '' }));
     try {
-      const startIso = c.createdAt ? isoLocalDate(new Date(c.createdAt)) : null;
-      const { rows, currency } = await getMetrics(
-        link.connectionId, link.mccId, link.customerId,
-        { ...historyDateRange(startIso), campaignId: link.campaignId, campaignName: link.campaignName },
-      );
+      const { currency, history, count } = await fetchCampaignHistory(c);
       setData((d) => ({
         ...d,
-        campaigns: d.campaigns.map((x) => {
-          if (x.id !== c.id) return x;
-          const merged = mergeHistory(x.history, rows);
-          return { ...x, currency: currency || x.currency, history: startIso ? merged.filter((r) => r.date >= startIso) : merged };
-        }),
+        campaigns: d.campaigns.map((x) => (x.id === c.id ? { ...x, currency, history } : x)),
       }));
-      setMsgs((m) => ({ ...m, [c.id]: `${rows.length} dia(s) atualizado(s).` }));
+      setMsgs((m) => ({ ...m, [c.id]: `${count} dia(s) atualizado(s).` }));
     } catch (e) {
       setMsgs((m) => ({ ...m, [c.id]: e.message }));
     } finally {

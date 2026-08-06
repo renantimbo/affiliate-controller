@@ -1,0 +1,57 @@
+name: Deploy
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch: {}
+
+env:
+  VPS_APP_DIR: /home/renan/apps/affiliate-controller
+  FRONTEND_URL: https://ads.criazero.com.br
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Build frontend
+        uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+
+      - name: Install deps and build
+        working-directory: frontend
+        env:
+          VITE_API_BASE: ${{ env.FRONTEND_URL }}
+        run: |
+          npm ci
+          npm run build
+
+      - name: Set up SSH
+        run: |
+          mkdir -p ~/.ssh
+          printf '%s\n' "${{ secrets.VPS_SSH_KEY }}" > ~/.ssh/deploy_key
+          chmod 600 ~/.ssh/deploy_key
+          ssh-keyscan -H "${{ secrets.VPS_HOST }}" >> ~/.ssh/known_hosts
+
+      - name: Sync frontend build to VPS
+        run: |
+          rsync -az --delete \
+            -e "ssh -i ~/.ssh/deploy_key -o UserKnownHostsFile=~/.ssh/known_hosts" \
+            frontend/dist/ \
+            "${{ secrets.VPS_USER }}@${{ secrets.VPS_HOST }}:${{ env.VPS_APP_DIR }}/frontend/dist/"
+
+      - name: Deploy backend (pull, install deps, restart)
+        run: |
+          ssh -i ~/.ssh/deploy_key -o UserKnownHostsFile=~/.ssh/known_hosts \
+            "${{ secrets.VPS_USER }}@${{ secrets.VPS_HOST }}" \
+            "cd ${{ env.VPS_APP_DIR }} && \
+             git fetch origin main && \
+             git reset --hard origin/main && \
+             cd backend && \
+             ./venv/bin/pip install -r requirements.txt -q && \
+             sudo systemctl restart affiliate-backend && \
+             sleep 2 && \
+             sudo systemctl is-active affiliate-backend"
