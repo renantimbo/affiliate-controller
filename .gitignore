@@ -1,0 +1,25 @@
+# frontend
+frontend/node_modules/
+frontend/dist/
+frontend/.env
+
+# backend
+venv/
+backend/venv/
+backend/__pycache__/
+backend/affiliate_controller.db
+backend/.env
+backend/client_secret.json
+backend/**/__pycache__/
+
+# dados locais / backups (contêm dados reais de negócio, não versionar)
+backup-*.json
+affiliate-controller-historico-2023.json
+
+# config local do Claude Code
+.claude/
+
+# editores / SO
+.DS_Store
+*.log
+

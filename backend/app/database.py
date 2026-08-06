@@ -1,0 +1,113 @@
+"""Conexão e inicialização do SQLite."""
+
+import sqlite3
+from contextlib import contextmanager
+
+from .config import DB_PATH
+
+
+@contextmanager
+def get_conn():
+    conn = sqlite3.connect(DB_PATH)
+    conn.row_factory = sqlite3.Row
+    try:
+        yield conn
+    finally:
+        conn.close()
+
+
+def _table_cols(conn, table: str) -> set[str]:
+    return {row[1] for row in conn.execute(f"PRAGMA table_info({table})")}
+
+
+def init_db():
+    with get_conn() as conn:
+        conn.execute(
+            """
+            CREATE TABLE IF NOT EXISTS kv_store (
+                key TEXT NOT NULL,
+                shared INTEGER NOT NULL DEFAULT 0,
+                value TEXT NOT NULL,
+                updated_at TEXT NOT NULL DEFAULT (datetime('now')),
+                PRIMARY KEY (key, shared)
+            )
+            """
+        )
+        conn.execute(
+            """
+            CREATE TABLE IF NOT EXISTS users (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                google_sub TEXT NOT NULL UNIQUE,
+                email TEXT NOT NULL DEFAULT '',
+                name TEXT NOT NULL DEFAULT '',
+                picture TEXT NOT NULL DEFAULT '',
+                created_at TEXT NOT NULL,
+                updated_at TEXT NOT NULL
+            )
+            """
+        )
+        conn.execute(
+            """
+            CREATE TABLE IF NOT EXISTS sessions (
+                token TEXT PRIMARY KEY,
+                user_id INTEGER NOT NULL,
+                expires_at TEXT NOT NULL,
+                FOREIGN KEY (user_id) REFERENCES users(id)
+            )
+            """
+        )
+        conn.execute(
+            """
+            CREATE TABLE IF NOT EXISTS google_ads_connections (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                user_id INTEGER NOT NULL,
+                google_sub TEXT NOT NULL,
+                google_email TEXT NOT NULL DEFAULT '',
+                refresh_token TEXT NOT NULL,
+                accounts_cache TEXT NOT NULL DEFAULT '{}',
+                connected_at TEXT NOT NULL,
+                UNIQUE(user_id, google_sub),
+                FOREIGN KEY (user_id) REFERENCES users(id)
+            )
+            """
+        )
+        conn.execute(
+            """
+            CREATE TABLE IF NOT EXISTS oauth_states (
+                state TEXT PRIMARY KEY,
+                expires_at TEXT NOT NULL,
+                code_verifier TEXT NOT NULL DEFAULT '',
+                mode TEXT NOT NULL DEFAULT 'login',
+                user_id INTEGER
+            )
+            """
+        )
+
+        ga_cols = _table_cols(conn, "google_ads_connections")
+        if ga_cols and "user_id" not in ga_cols:
+            conn.execute("DROP TABLE google_ads_connections")
+            conn.execute(
+                """
+                CREATE TABLE google_ads_connections (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    user_id INTEGER NOT NULL,
+                    google_sub TEXT NOT NULL,
+                    google_email TEXT NOT NULL DEFAULT '',
+                    refresh_token TEXT NOT NULL,
+                    accounts_cache TEXT NOT NULL DEFAULT '{}',
+                    connected_at TEXT NOT NULL,
+                    UNIQUE(user_id, google_sub),
+                    FOREIGN KEY (user_id) REFERENCES users(id)
+                )
+                """
+            )
+
+        oauth_cols = _table_cols(conn, "oauth_states")
+        if "code_verifier" not in oauth_cols:
+            conn.execute("ALTER TABLE oauth_states ADD COLUMN code_verifier TEXT NOT NULL DEFAULT ''")
+        if "mode" not in oauth_cols:
+            conn.execute("ALTER TABLE oauth_states ADD COLUMN mode TEXT NOT NULL DEFAULT 'login'")
+        if "user_id" not in oauth_cols:
+            conn.execute("ALTER TABLE oauth_states ADD COLUMN user_id INTEGER")
+
+        conn.commit()
