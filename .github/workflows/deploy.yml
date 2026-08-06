@@ -30,11 +30,26 @@ jobs:
           npm run build
 
       - name: Set up SSH
+        env:
+          VPS_HOST: ${{ secrets.VPS_HOST }}
+          VPS_USER: ${{ secrets.VPS_USER }}
+          VPS_SSH_KEY: ${{ secrets.VPS_SSH_KEY }}
         run: |
+          echo "VPS_HOST length: ${#VPS_HOST}"
+          echo "VPS_USER length: ${#VPS_USER}"
+          echo "VPS_SSH_KEY length: ${#VPS_SSH_KEY}"
           mkdir -p ~/.ssh
-          printf '%s\n' "${{ secrets.VPS_SSH_KEY }}" > ~/.ssh/deploy_key
+          printf '%s\n' "$VPS_SSH_KEY" > ~/.ssh/deploy_key
           chmod 600 ~/.ssh/deploy_key
-          ssh-keyscan -H "${{ secrets.VPS_HOST }}" >> ~/.ssh/known_hosts
+          echo "Testando conectividade TCP na porta 22 do VPS_HOST..."
+          if timeout 8 bash -c "echo > /dev/tcp/$VPS_HOST/22" 2>/tmp/tcp_err; then
+            echo "PORTA 22 ACESSIVEL"
+          else
+            echo "PORTA 22 INACESSIVEL (provavel bloqueio de firewall)"
+            cat /tmp/tcp_err
+          fi
+          ssh-keyscan -H "$VPS_HOST" >> ~/.ssh/known_hosts 2>/tmp/keyscan_err || { echo "ssh-keyscan falhou:"; cat /tmp/keyscan_err; }
+          test -s ~/.ssh/known_hosts && echo "known_hosts OK ($(wc -l < ~/.ssh/known_hosts) linha(s))" || echo "known_hosts VAZIO"
 
       - name: Sync frontend build to VPS
         run: |
