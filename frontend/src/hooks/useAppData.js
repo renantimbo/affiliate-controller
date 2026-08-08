@@ -98,7 +98,10 @@ export function useAppData() {
     dataRef.current = next;
     setData(next);
     if (saveTimer.current) clearTimeout(saveTimer.current);
-    await storage.set(STORAGE_KEY, JSON.stringify(next)).catch(() => {});
+    // Sem .catch() aqui de propósito: se a gravação falhar (ex.: payload grande
+    // rejeitado por um limite do servidor), quem chamou commit() precisa saber —
+    // do contrário a tela mostra "sucesso" enquanto os dados nunca foram salvos.
+    await storage.set(STORAGE_KEY, JSON.stringify(next));
     return next;
   };
 

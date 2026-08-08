@@ -34,13 +34,17 @@ export default function CampaignsView({
 
   const historyCampaign = campaigns.find((c) => c.id === historyId) || null;
 
-  const remove = (id) => {
+  const remove = async (id) => {
     if (!window.confirm('Remover esta campanha e seus lançamentos? Essa ação não pode ser desfeita.')) return;
-    commit((d) => ({
-      ...d,
-      campaigns: d.campaigns.filter((c) => c.id !== id),
-      entries: d.entries.filter((e) => e.campaignId !== id),
-    }));
+    try {
+      await commit((d) => ({
+        ...d,
+        campaigns: d.campaigns.filter((c) => c.id !== id),
+        entries: d.entries.filter((e) => e.campaignId !== id),
+      }));
+    } catch (e) {
+      alert(`Não foi possível remover: ${e.message}`);
+    }
   };
 
   /** Busca o histórico de uma campanha (desde a criação) e devolve os campos já mesclados/cortados. */
