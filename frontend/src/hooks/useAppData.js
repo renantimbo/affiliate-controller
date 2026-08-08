@@ -1,5 +1,6 @@
 import { useState, useEffect, useRef } from 'react';
 import storage from '../storage';
+import { API_BASE, getToken } from '../apiClient';
 import { STORAGE_KEY } from '../constants';
 import { defaultSettings } from '../campaign';
 
@@ -30,6 +31,8 @@ export function useAppData() {
   const [loaded, setLoaded] = useState(false);
   const [loading, setLoading] = useState(true);
   const saveTimer = useRef(null);
+  const dataRef = useRef(data);
+  dataRef.current = data;
 
   useEffect(() => {
     (async () => {
@@ -50,6 +53,33 @@ export function useAppData() {
     }, 350);
     return () => clearTimeout(saveTimer.current);
   }, [data, loaded]);
+
+  // Login/logout com Google navegam a página pra fora e de volta (window.location.href),
+  // o que destrói o debounce acima antes dele disparar. Isso força um salvamento
+  // imediato (com keepalive, pra sobreviver ao descarregamento da página) sempre que
+  // o usuário sai da página, garantindo que a última versão dos dados não se perca.
+  useEffect(() => {
+    if (!loaded) return undefined;
+    const flush = () => {
+      if (saveTimer.current) clearTimeout(saveTimer.current);
+      const token = getToken();
+      fetch(`${API_BASE}/api/storage/${encodeURIComponent(STORAGE_KEY)}`, {
+        method: 'PUT',
+        headers: {
+          'Content-Type': 'application/json',
+          ...(token ? { Authorization: `Bearer ${token}` } : {}),
+        },
+        body: JSON.stringify({ value: JSON.stringify(dataRef.current), shared: false }),
+        keepalive: true,
+      }).catch(() => {});
+    };
+    window.addEventListener('pagehide', flush);
+    window.addEventListener('beforeunload', flush);
+    return () => {
+      window.removeEventListener('pagehide', flush);
+      window.removeEventListener('beforeunload', flush);
+    };
+  }, [loaded]);
 
   return { data, setData, loading };
 }
