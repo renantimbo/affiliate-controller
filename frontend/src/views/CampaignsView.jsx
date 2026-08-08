@@ -23,7 +23,7 @@ const STATUS_LABELS = { ativo: 'Ativo', pausado: 'Pausado', testando: 'Testando'
  * própria (CampaignHistory).
  */
 export default function CampaignsView({
-  data, campaigns, setData, connections, onRefreshConnections, historyId, setHistoryId,
+  data, campaigns, setData, commit, connections, onRefreshConnections, historyId, setHistoryId,
 }) {
   const [discovering, setDiscovering] = useState(false);
   const [discoveryMsg, setDiscoveryMsg] = useState('');
@@ -36,7 +36,7 @@ export default function CampaignsView({
 
   const remove = (id) => {
     if (!window.confirm('Remover esta campanha e seus lançamentos? Essa ação não pode ser desfeita.')) return;
-    setData((d) => ({
+    commit((d) => ({
       ...d,
       campaigns: d.campaigns.filter((c) => c.id !== id),
       entries: d.entries.filter((e) => e.campaignId !== id),
@@ -69,14 +69,18 @@ export default function CampaignsView({
       )).filter(Boolean);
 
       const discovered = synced.flatMap(flattenCampaigns).filter((c) => !isIgnoredCampaignName(c.campaignName));
-      const metaSynced = discovered.length > 0 ? trimHistoryToStart(syncCampaignMeta(campaigns, discovered)) : campaigns;
+
+      // A partir daqui, cada passo usa commit() (salva na hora, aguardado) em vez de
+      // setData(), e sempre lê o resultado do passo anterior (`current`) — nunca a prop
+      // `campaigns` capturada no início da função, que pode estar desatualizada.
+      let current = data;
       if (discovered.length > 0) {
-        setData((d) => ({ ...d, campaigns: metaSynced }));
+        current = await commit((d) => ({ ...d, campaigns: trimHistoryToStart(syncCampaignMeta(d.campaigns, discovered)) }));
       }
 
       // Atualiza o histórico das campanhas ativas que já existem (a criação de campanha
       // nova já busca o histórico dela; isso cobre as que já tinham card antes).
-      const activeExisting = metaSynced.filter((c) => c.status === 'ativo' && c.googleAdsLink?.connectionId && c.googleAdsLink?.customerId);
+      const activeExisting = current.campaigns.filter((c) => c.status === 'ativo' && c.googleAdsLink?.connectionId && c.googleAdsLink?.customerId);
       const refreshed = await Promise.all(activeExisting.map(async (c) => {
         try {
           return { id: c.id, ...(await fetchCampaignHistory(c)) };
@@ -86,13 +90,13 @@ export default function CampaignsView({
       }));
       const refreshedById = new Map(refreshed.filter(Boolean).map((r) => [r.id, r]));
       if (refreshedById.size > 0) {
-        setData((d) => ({
+        current = await commit((d) => ({
           ...d,
           campaigns: d.campaigns.map((c) => (refreshedById.has(c.id) ? { ...c, ...refreshedById.get(c.id) } : c)),
         }));
       }
 
-      const existingKeys = new Set(campaigns.map(campaignLinkKey).filter(Boolean));
+      const existingKeys = new Set(current.campaigns.map(campaignLinkKey).filter(Boolean));
       const seenKeys = new Set();
       const newlyFound = discovered.filter((c) => {
         const key = campaignKey(c);
@@ -119,7 +123,7 @@ export default function CampaignsView({
             return base;
           }
         }));
-        setData((d) => ({ ...d, campaigns: [...newCampaigns, ...d.campaigns] }));
+        await commit((d) => ({ ...d, campaigns: [...newCampaigns, ...d.campaigns] }));
         parts.push(`${newCampaigns.length} campanha(s) nova(s) criada(s)`);
         setDiscoveryMsg(`${parts.join(', ')}.`);
       }
@@ -136,7 +140,7 @@ export default function CampaignsView({
     hasCleaned.current = true;
     const cleaned = dedupeCampaigns(removeIgnoredCampaigns(campaigns));
     if (cleaned.length !== campaigns.length) {
-      setData((d) => ({ ...d, campaigns: cleaned }));
+      commit((d) => ({ ...d, campaigns: cleaned }));
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
@@ -155,7 +159,7 @@ export default function CampaignsView({
     setMsgs((m) => ({ ...m, [c.id]: '' }));
     try {
       const { currency, history, count } = await fetchCampaignHistory(c);
-      setData((d) => ({
+      await commit((d) => ({
         ...d,
         campaigns: d.campaigns.map((x) => (x.id === c.id ? { ...x, currency, history } : x)),
       }));

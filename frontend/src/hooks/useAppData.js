@@ -38,7 +38,11 @@ export function useAppData() {
     (async () => {
       try {
         const res = await storage.get(STORAGE_KEY);
-        if (res && res.value) setData(normalizeData(JSON.parse(res.value)));
+        if (res && res.value) {
+          const normalized = normalizeData(JSON.parse(res.value));
+          dataRef.current = normalized;
+          setData(normalized);
+        }
       } catch (e) { /* sem dados salvos ainda */ }
       setLoaded(true);
       setLoading(false);
@@ -54,10 +58,11 @@ export function useAppData() {
     return () => clearTimeout(saveTimer.current);
   }, [data, loaded]);
 
-  // Login/logout com Google navegam a página pra fora e de volta (window.location.href),
-  // o que destrói o debounce acima antes dele disparar. Isso força um salvamento
-  // imediato (com keepalive, pra sobreviver ao descarregamento da página) sempre que
-  // o usuário sai da página, garantindo que a última versão dos dados não se perca.
+  // Salvamento de emergência ao sair da página (login/logout com Google navegam a
+  // página inteira pra fora e de volta, o que destrói o debounce acima antes dele
+  // disparar). Só é confiável para payloads pequenos (limite de ~64KB do keepalive) —
+  // atualizações grandes (ex.: descoberta de campanhas) devem usar commit() abaixo,
+  // que salva na hora, sem depender de debounce nem do momento da navegação.
   useEffect(() => {
     if (!loaded) return undefined;
     const flush = () => {
@@ -81,5 +86,21 @@ export function useAppData() {
     };
   }, [loaded]);
 
-  return { data, setData, loading };
+  /**
+   * Aplica uma atualização e já salva no backend imediatamente (aguardado, sem
+   * debounce). Usa uma ref (não o estado do React) como fonte da verdade do valor
+   * "atual" para não perder atualizações concorrentes por causa do atraso do
+   * re-render. Use isso para mudanças importantes (ex.: descoberta de campanhas)
+   * que não podem se perder se o usuário navegar pra fora logo depois.
+   */
+  const commit = async (updater) => {
+    const next = typeof updater === 'function' ? updater(dataRef.current) : updater;
+    dataRef.current = next;
+    setData(next);
+    if (saveTimer.current) clearTimeout(saveTimer.current);
+    await storage.set(STORAGE_KEY, JSON.stringify(next)).catch(() => {});
+    return next;
+  };
+
+  return { data, setData, commit, loading };
 }

@@ -34,7 +34,7 @@ function resolveNavFromUrl(tabParam) {
 
 export default function App() {
   const { user, connections, loading: authLoading, error: authError, refresh: refreshAuth, logout } = useAuth();
-  const { data, setData, loading: dataLoading } = useAppData();
+  const { data, setData, commit, loading: dataLoading } = useAppData();
   const [section, setSection] = useState('criacao');
   const [focusCampaignId, setFocusCampaignId] = useState(null);
 
@@ -143,6 +143,7 @@ export default function App() {
             data={data}
             campaigns={data.campaigns}
             setData={setData}
+            commit={commit}
             connections={connections}
             onRefreshConnections={refreshAuth}
             historyId={focusCampaignId}
@@ -150,7 +151,7 @@ export default function App() {
           />
         )}
         {section === 'googleads' && (
-          <AccountsView connections={connections} campaigns={data.campaigns} setData={setData} onRefresh={refreshAuth} />
+          <AccountsView connections={connections} campaigns={data.campaigns} setData={setData} commit={commit} onRefresh={refreshAuth} />
         )}
         {section === 'dashboard' && (
           <Suspense fallback={<div className="ec-empty"><Loader2 className="ec-spin" size={22} /><p>Carregando dashboard…</p></div>}>

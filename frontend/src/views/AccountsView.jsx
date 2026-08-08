@@ -69,7 +69,7 @@ function toggleKey(set, key) {
   return next;
 }
 
-export default function AccountsView({ connections, campaigns, setData, onRefresh }) {
+export default function AccountsView({ connections, campaigns, setData, commit, onRefresh }) {
   const [busy, setBusy] = useState({});
   const [msg, setMsg] = useState('');
   const [openMccs, setOpenMccs] = useState(new Set());
@@ -85,9 +85,9 @@ export default function AccountsView({ connections, campaigns, setData, onRefres
         method: 'POST',
         body: JSON.stringify({ campaigns: campaignList }),
       });
-      if (res.campaigns?.length && setData) {
+      if (res.campaigns?.length && commit) {
         const byId = Object.fromEntries(res.campaigns.map((c) => [c.id, c]));
-        setData((d) => ({ ...d, campaigns: d.campaigns.map((c) => byId[c.id] || c) }));
+        await commit((d) => ({ ...d, campaigns: d.campaigns.map((c) => byId[c.id] || c) }));
       }
       await onRefresh();
       const linked = (res.autoLinks || []).filter((l) => l.status === 'linked');
