@@ -18,30 +18,43 @@ const costOf = (e) => num(e.clicks) * num(e.cpc);
 const costPerConvOf = (e) => (num(e.conversions) > 0 ? costOf(e) / num(e.conversions) : null);
 
 /** Tela de histórico diário de uma campanha (dados do Google Ads + observações editáveis). */
-export default function CampaignHistory({ campaign, setData, onBack }) {
+export default function CampaignHistory({ campaign, commit, onBack }) {
   const [editing, setEditing] = useState(null);
+  const [saving, setSaving] = useState(false);
 
   const sym = currencySymbol(campaign.currency);
   const money = (v) => fmtMoney(v, sym);
 
   const rows = [...(campaign.history || [])].sort((a, b) => b.date.localeCompare(a.date));
 
-  const saveNotes = () => {
+  const saveEdit = async () => {
     if (!editing) return;
-    setData((d) => ({
-      ...d,
-      campaigns: d.campaigns.map((c) => (
-        c.id === campaign.id
-          ? {
-              ...c,
-              history: (c.history || []).map((h) => (
-                h.id === editing.id ? { ...h, notes: editing.notes.trim() } : h
-              )),
-            }
-          : c
-      )),
-    }));
-    setEditing(null);
+    const patch = { notes: editing.notes.trim(), manualConversions: editing.manualConversions };
+    if (editing.manualConversions) {
+      patch.conversions = num(editing.conversions);
+      patch.convValue = num(editing.convValue);
+    }
+    setSaving(true);
+    try {
+      await commit((d) => ({
+        ...d,
+        campaigns: d.campaigns.map((c) => (
+          c.id === campaign.id
+            ? {
+                ...c,
+                history: (c.history || []).map((h) => (
+                  h.id === editing.id ? { ...h, ...patch } : h
+                )),
+              }
+            : c
+        )),
+      }));
+      setEditing(null);
+    } catch (e) {
+      alert(`Não foi possível salvar: ${e.message}`);
+    } finally {
+      setSaving(false);
+    }
   };
 
   const totals = rows.reduce((a, e) => ({
@@ -74,7 +87,8 @@ export default function CampaignHistory({ campaign, setData, onBack }) {
           </div>
         </div>
         <p className="ec-view-sub">
-          Os dados vêm do Google Ads; use <strong>Editar</strong> para incluir observações sobre alterações em cada dia.
+          Os dados vêm do Google Ads; use <strong>Editar</strong> para anotar alterações ou corrigir conversões de um
+          dia quando o rastreamento errar.
         </p>
         {rows.length > 0 && (
           <div className="ec-history-summary">
@@ -119,8 +133,12 @@ export default function CampaignHistory({ campaign, setData, onBack }) {
                       <td className="mono">{fmtNum(e.impressions)}</td>
                       <td className="mono">{fmtNum(e.clicks)}</td>
                       <td className="mono">{fmtPct(ctrOf(e))}</td>
-                      <td className="mono">{fmtNum(e.conversions)}</td>
-                      <td className="mono">{money(e.convValue)}</td>
+                      <td className="mono" title={e.manualConversions ? 'Ajustado manualmente' : ''}>
+                        {fmtNum(e.conversions)}{e.manualConversions ? ' *' : ''}
+                      </td>
+                      <td className="mono" title={e.manualConversions ? 'Ajustado manualmente' : ''}>
+                        {money(e.convValue)}{e.manualConversions ? ' *' : ''}
+                      </td>
                       <td className="mono">{money(e.cpc)}</td>
                       <td className="mono">{money(e.cpa)}</td>
                       <td className="mono">{money(e.budget)}</td>
@@ -131,8 +149,15 @@ export default function CampaignHistory({ campaign, setData, onBack }) {
                         <button
                           type="button"
                           className="ec-btn ec-btn-ghost ec-btn-xs"
-                          onClick={() => setEditing({ id: e.id, date: e.date, notes: e.notes || '' })}
-                          title="Editar observações"
+                          onClick={() => setEditing({
+                            id: e.id,
+                            date: e.date,
+                            notes: e.notes || '',
+                            conversions: e.conversions,
+                            convValue: e.convValue,
+                            manualConversions: !!e.manualConversions,
+                          })}
+                          title="Editar observações e conversões"
                         >
                           <Pencil size={12} /> Editar
                         </button>
@@ -150,7 +175,7 @@ export default function CampaignHistory({ campaign, setData, onBack }) {
         <div className="ec-modal-backdrop" onClick={() => setEditing(null)}>
           <div className="ec-card ec-modal" onClick={(ev) => ev.stopPropagation()}>
             <div className="ec-card-title-row">
-              <div className="ec-card-title">Observações — {fmtDateBR(editing.date)}</div>
+              <div className="ec-card-title">Editar dia — {fmtDateBR(editing.date)}</div>
               <button type="button" className="ec-btn ec-btn-ghost ec-btn-xs" onClick={() => setEditing(null)} aria-label="Fechar">
                 <X size={14} />
               </button>
@@ -165,9 +190,45 @@ export default function CampaignHistory({ campaign, setData, onBack }) {
                 autoFocus
               />
             </Field>
+            <label className="ec-checkrow" style={{ marginTop: 8 }}>
+              <input
+                type="checkbox"
+                checked={editing.manualConversions}
+                onChange={(ev) => setEditing((s) => ({ ...s, manualConversions: ev.target.checked }))}
+              />
+              <span>Ajustar conversões manualmente para este dia (o rastreamento errou)</span>
+            </label>
+            {editing.manualConversions && (
+              <div className="ec-field-pair" style={{ marginTop: 8 }}>
+                <Field label="Conversões">
+                  <input
+                    type="number"
+                    className="ec-input"
+                    value={editing.conversions}
+                    onChange={(ev) => setEditing((s) => ({ ...s, conversions: ev.target.value }))}
+                  />
+                </Field>
+                <Field label={`Valor de conversão (${sym})`}>
+                  <input
+                    type="number"
+                    step="0.01"
+                    className="ec-input"
+                    value={editing.convValue}
+                    onChange={(ev) => setEditing((s) => ({ ...s, convValue: ev.target.value }))}
+                  />
+                </Field>
+              </div>
+            )}
+            {editing.manualConversions && (
+              <p className="ec-field-hint" style={{ marginTop: 6 }}>
+                Enquanto isso estiver marcado, "Atualizar" não vai sobrescrever esses dois valores com o que vier do Google Ads.
+              </p>
+            )}
             <div className="ec-row-gap" style={{ marginTop: 12, justifyContent: 'flex-end' }}>
-              <button type="button" className="ec-btn ec-btn-ghost" onClick={() => setEditing(null)}>Cancelar</button>
-              <button type="button" className="ec-btn ec-btn-primary" onClick={saveNotes}><Check size={14} /> Salvar</button>
+              <button type="button" className="ec-btn ec-btn-ghost" onClick={() => setEditing(null)} disabled={saving}>Cancelar</button>
+              <button type="button" className="ec-btn ec-btn-primary" onClick={saveEdit} disabled={saving}>
+                <Check size={14} /> {saving ? 'Salvando…' : 'Salvar'}
+              </button>
             </div>
           </div>
         </div>

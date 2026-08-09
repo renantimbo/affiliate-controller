@@ -19,22 +19,30 @@ export function isIgnoredCampaignName(name) {
   return IGNORED_CAMPAIGN_NAMES.has((name || '').trim().toLowerCase());
 }
 
-/** Mescla linhas de histórico importadas com as já existentes, por data (preserva observações). */
+/**
+ * Mescla linhas de histórico importadas com as já existentes, por data
+ * (preserva observações). Se o dia tiver sido corrigido manualmente
+ * (manualConversions), mantém as conversões/valor digitados pelo usuário em
+ * vez de sobrescrever com o que veio do Google Ads — o rastreamento às vezes
+ * erra e o ajuste manual precisa "grudar" nas próximas atualizações.
+ */
 export function mergeHistory(existing, imported) {
   const byDate = new Map((existing || []).map((r) => [r.date, r]));
   imported.forEach((row) => {
     const prev = byDate.get(row.date);
+    const manual = !!prev?.manualConversions;
     byDate.set(row.date, {
       id: prev?.id || uid(),
       date: row.date,
       impressions: row.impressions,
       clicks: row.clicks,
-      conversions: row.conversions,
-      convValue: row.convValue,
+      conversions: manual ? prev.conversions : row.conversions,
+      convValue: manual ? prev.convValue : row.convValue,
       cpc: row.cpc,
       cpa: row.cpa ?? prev?.cpa ?? 0,
       budget: row.budget ?? prev?.budget ?? 0,
       notes: prev?.notes || row.notes || '',
+      manualConversions: manual,
     });
   });
   return Array.from(byDate.values()).sort((a, b) => String(a.date).localeCompare(String(b.date)));

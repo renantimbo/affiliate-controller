@@ -194,7 +194,7 @@ export default function CampaignsView({
   }, [sortedCampaigns, connections]);
 
   if (historyCampaign) {
-    return <CampaignHistory campaign={historyCampaign} setData={setData} onBack={() => setHistoryId(null)} />;
+    return <CampaignHistory campaign={historyCampaign} commit={commit} onBack={() => setHistoryId(null)} />;
   }
 
   return (
