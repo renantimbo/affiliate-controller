@@ -117,9 +117,15 @@ export function mccLabel(link, connections) {
   return `MCC ${link.mccId}`;
 }
 
-/** Chave de dedupe a partir de um descritor bruto de campanha (ou de um googleAdsLink, mesmo formato). */
-export function campaignKey({ connectionId, customerId, campaignId }) {
-  return `${connectionId}:${customerId}:${campaignId}`;
+/**
+ * Chave de identidade de uma campanha real: só customerId+campaignId, de
+ * propósito SEM o connectionId. connectionId é o id interno da conexão OAuth
+ * (muda toda vez que a conta é removida e reconectada, ex.: token expirado);
+ * usar ele na chave faria o app achar que é uma campanha "nova" a cada
+ * reconexão e duplicar tudo.
+ */
+export function campaignKey({ customerId, campaignId }) {
+  return `${customerId}:${campaignId}`;
 }
 
 /** Mesma chave, mas extraída do googleAdsLink de uma campanha já criada no app. */
@@ -175,9 +181,11 @@ export function trimHistoryToStart(campaigns) {
 }
 
 /**
- * Atualiza o status e a data de criação das campanhas existentes conforme os
- * dados atuais no Google Ads (cobre campanhas criadas antes dessa sincronização
- * existir, ou cujo start_date tenha sido corrigido manualmente na conta).
+ * Atualiza o status, a data de criação e o vínculo (googleAdsLink) das
+ * campanhas existentes conforme os dados atuais no Google Ads. Refrescar o
+ * googleAdsLink inteiro (não só status/createdAt/currency) é essencial: se a
+ * conta foi removida e reconectada, connectionId muda, e sem isso os próximos
+ * "Atualizar" tentariam usar uma conexão que não existe mais.
  */
 export function syncCampaignMeta(campaigns, discovered) {
   const byKey = new Map(discovered.map((d) => [campaignKey(d), d]));
@@ -188,8 +196,16 @@ export function syncCampaignMeta(campaigns, discovered) {
     const status = mapCampaignStatus(found.campaignStatus);
     const createdAt = startDateToTimestamp(found.campaignStartDate) ?? c.createdAt;
     const currency = found.currency || c.currency;
-    if (status === c.status && createdAt === c.createdAt && currency === c.currency) return c;
-    return { ...c, status, createdAt, currency };
+    const googleAdsLink = {
+      connectionId: found.connectionId,
+      mccId: found.mccId,
+      customerId: found.customerId,
+      campaignId: found.campaignId,
+      campaignName: found.campaignName,
+    };
+    const linkChanged = JSON.stringify(googleAdsLink) !== JSON.stringify(c.googleAdsLink);
+    if (status === c.status && createdAt === c.createdAt && currency === c.currency && !linkChanged) return c;
+    return { ...c, status, createdAt, currency, googleAdsLink };
   });
 }
 
