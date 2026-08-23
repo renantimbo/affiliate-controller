@@ -180,7 +180,8 @@ def _customer_info(refresh_token: str, customer_id: str) -> dict | None:
               customer.descriptive_name,
               customer.manager,
               customer.currency_code,
-              customer.time_zone
+              customer.time_zone,
+              customer.status
             FROM customer
             LIMIT 1
         """
@@ -193,7 +194,7 @@ def _customer_info(refresh_token: str, customer_id: str) -> dict | None:
                     "manager": bool(c.manager),
                     "currency": c.currency_code,
                     "timeZone": c.time_zone,
-                    "status": "ENABLED",
+                    "status": c.status.name,
                 }
     except Exception:
         return None

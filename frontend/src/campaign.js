@@ -17,6 +17,7 @@ export function emptyCampaign() {
     name: '',
     status: 'ativo',
     currency: '',
+    accountStatus: '',
     googleAdsCustomerId: '',
     googleAdsLink: { connectionId: null, mccId: '', customerId: '', campaignId: '', campaignName: '' },
     history: [],

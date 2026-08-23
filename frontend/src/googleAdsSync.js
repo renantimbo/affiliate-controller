@@ -64,6 +64,7 @@ export function flattenCampaigns(connection) {
           campaignStatus: camp.status || '',
           campaignStartDate: camp.startDate || '',
           accountName: acc.name || '',
+          accountStatus: acc.status || '',
           currency: acc.currency || '',
         });
       });
@@ -75,6 +76,17 @@ export function flattenCampaigns(connection) {
 /** Converte o status de campanha do Google Ads (ENABLED/PAUSED/...) para o status do app. */
 export function mapCampaignStatus(campaignStatus) {
   return campaignStatus === 'ENABLED' ? 'ativo' : 'pausado';
+}
+
+/**
+ * Uma campanha só deve aparecer se a CONTA dela estiver ativa — uma conta
+ * suspensa (ex.: problema de pagamento/política) suspende todas as campanhas
+ * dela junto, independentemente do status individual de cada campanha.
+ * accountStatus vazio (campanha antiga, criada antes desse campo existir)
+ * é tratado como ativo até a próxima sincronização preencher o valor real.
+ */
+export function isAccountActive(campaign) {
+  return !campaign.accountStatus || campaign.accountStatus === 'ENABLED';
 }
 
 /** Timestamp (meia-noite local) a partir de uma data ISO (YYYY-MM-DD) do Google Ads. */
@@ -196,6 +208,7 @@ export function syncCampaignMeta(campaigns, discovered) {
     const status = mapCampaignStatus(found.campaignStatus);
     const createdAt = startDateToTimestamp(found.campaignStartDate) ?? c.createdAt;
     const currency = found.currency || c.currency;
+    const accountStatus = found.accountStatus || c.accountStatus || '';
     const googleAdsLink = {
       connectionId: found.connectionId,
       mccId: found.mccId,
@@ -204,8 +217,11 @@ export function syncCampaignMeta(campaigns, discovered) {
       campaignName: found.campaignName,
     };
     const linkChanged = JSON.stringify(googleAdsLink) !== JSON.stringify(c.googleAdsLink);
-    if (status === c.status && createdAt === c.createdAt && currency === c.currency && !linkChanged) return c;
-    return { ...c, status, createdAt, currency, googleAdsLink };
+    if (
+      status === c.status && createdAt === c.createdAt && currency === c.currency
+      && accountStatus === c.accountStatus && !linkChanged
+    ) return c;
+    return { ...c, status, createdAt, currency, accountStatus, googleAdsLink };
   });
 }
 
@@ -217,6 +233,7 @@ export function buildCampaignFromDiscovered(discovered) {
     status: mapCampaignStatus(discovered.campaignStatus),
     createdAt: startDateToTimestamp(discovered.campaignStartDate) ?? Date.now(),
     currency: discovered.currency || '',
+    accountStatus: discovered.accountStatus || '',
     googleAdsLink: {
       connectionId: discovered.connectionId,
       mccId: discovered.mccId,

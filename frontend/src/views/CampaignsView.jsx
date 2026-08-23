@@ -9,7 +9,7 @@ import { getMetrics, syncConnection } from '../googleAdsApi';
 import {
   mergeHistory, flattenCampaigns, campaignKey, campaignLinkKey, buildCampaignFromDiscovered, mccLabel,
   dedupeCampaigns, syncCampaignMeta, isIgnoredCampaignName, removeIgnoredCampaigns, historyDateRange,
-  isoLocalDate, trimHistoryToStart, currencySymbol,
+  isoLocalDate, trimHistoryToStart, currencySymbol, isAccountActive,
 } from '../googleAdsSync';
 import CampaignHistory from './CampaignHistory.jsx';
 import BackupRestoreButtons from '../components/BackupRestoreButtons.jsx';
@@ -175,9 +175,16 @@ export default function CampaignsView({
     }
   };
 
-  const sortedCampaigns = useMemo(
-    () => [...campaigns].sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0)),
+  // Campanha de conta suspensa não aparece: a conta suspende tudo dela junto,
+  // independentemente do status individual de cada campanha.
+  const visibleCampaigns = useMemo(
+    () => campaigns.filter(isAccountActive),
     [campaigns],
+  );
+
+  const sortedCampaigns = useMemo(
+    () => [...visibleCampaigns].sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0)),
+    [visibleCampaigns],
   );
 
   const groupedCampaigns = useMemo(() => {
@@ -217,10 +224,16 @@ export default function CampaignsView({
 
       {discoveryMsg && <div className="ec-card" style={{ marginBottom: 12 }}><p className="ec-field-hint">{discoveryMsg}</p></div>}
 
-      {campaigns.length === 0 ? (
+      {visibleCampaigns.length === 0 ? (
         <div className="ec-empty">
           <Package size={26} />
-          <p>Nenhuma campanha ainda. Conecte uma conta em <strong>Google Ads → Contas</strong> para que suas campanhas apareçam aqui automaticamente.</p>
+          <p>
+            {campaigns.length > 0
+              ? 'Todas as campanhas pertencem a contas suspensas no momento.'
+              : 'Nenhuma campanha ainda. Conecte uma conta em '}
+            {campaigns.length === 0 && <strong>Google Ads → Contas</strong>}
+            {campaigns.length === 0 && ' para que suas campanhas apareçam aqui automaticamente.'}
+          </p>
         </div>
       ) : (
         groupedCampaigns.map((group) => (
