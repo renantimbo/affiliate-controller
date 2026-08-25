@@ -127,7 +127,16 @@ def handle_callback(code: str, state: str) -> str:
         raise ValueError("State OAuth inválido ou expirado. Tente novamente.")
 
     flow = _flow()
-    flow.fetch_token(code=code, code_verifier=code_verifier)
+    try:
+        flow.fetch_token(code=code, code_verifier=code_verifier)
+    except Warning as exc:
+        if "adwords" not in str(exc):
+            raise
+        raise ValueError(
+            "Você não marcou a permissão do Google Ads na tela de autorização do Google. "
+            "Tente novamente e, na tela de consentimento, marque a opção \"Ver, editar, criar ou excluir "
+            "suas contas do Google Ads, campanhas e relatórios\" antes de continuar."
+        ) from exc
     creds = flow.credentials
     if not creds or not creds.refresh_token:
         raise ValueError(
