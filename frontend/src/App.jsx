@@ -33,7 +33,10 @@ function resolveNavFromUrl(tabParam) {
 }
 
 export default function App() {
-  const { user, connections, loading: authLoading, error: authError, refresh: refreshAuth, logout } = useAuth();
+  const {
+    user, connections, loading: authLoading, error: authError, notice: authNotice, dismissNotice,
+    refresh: refreshAuth, logout,
+  } = useAuth();
   const { data, setData, commit, loading: dataLoading } = useAppData();
   const [section, setSection] = useState('criacao');
   const [focusCampaignId, setFocusCampaignId] = useState(null);
@@ -84,7 +87,7 @@ export default function App() {
   }
 
   if (!user) {
-    return <LoginView error={authError} />;
+    return <LoginView error={authError || authNotice} />;
   }
 
   return (
@@ -138,6 +141,12 @@ export default function App() {
       </header>
 
       <main className="ec-main">
+        {authNotice && (
+          <div className="ec-card" style={{ marginBottom: 12, display: 'flex', justifyContent: 'space-between', gap: 12 }}>
+            <p className="ec-field-hint" style={{ color: 'var(--loss)' }}>{authNotice}</p>
+            <button type="button" className="ec-btn ec-btn-ghost ec-btn-xs" onClick={dismissNotice}>Fechar</button>
+          </div>
+        )}
         {section === 'criacao' && (
           <CampaignsView
             data={data}

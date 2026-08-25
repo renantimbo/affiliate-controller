@@ -75,6 +75,8 @@ def google_callback(code: str = "", state: str = "", error: str = ""):
     try:
         url = oauth_flow.handle_callback(code, state)
     except Exception as exc:
+        import traceback
+        traceback.print_exc()
         return RedirectResponse(oauth_flow.frontend_error_url(str(exc)))
     return RedirectResponse(url)
 

@@ -6,6 +6,7 @@ export function useAuth() {
   const [connections, setConnections] = useState([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
+  const [notice, setNotice] = useState('');
 
   const refresh = useCallback(async () => {
     if (!getToken()) {
@@ -41,7 +42,7 @@ export function useAuth() {
       const qs = params.toString();
       window.history.replaceState({}, '', `${window.location.pathname}${qs ? `?${qs}` : ''}`);
     } else if (auth === 'error') {
-      setError(decodeURIComponent(params.get('msg') || 'Falha no login.'));
+      setNotice(decodeURIComponent(params.get('msg') || 'Falha no login.'));
       params.delete('auth');
       params.delete('msg');
       window.history.replaceState({}, '', window.location.pathname);
@@ -58,5 +59,5 @@ export function useAuth() {
     setConnections([]);
   };
 
-  return { user, connections, loading, error, refresh, logout };
+  return { user, connections, loading, error, notice, dismissNotice: () => setNotice(''), refresh, logout };
 }
