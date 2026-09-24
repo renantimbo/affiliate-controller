@@ -9,7 +9,7 @@ import {
 } from 'recharts';
 import { MONTHS, num, round2, fmtMoney, fmtPct, fmtNum, fmtDateBR } from '../format';
 import { toDisplayValue, resolveUsdRate, fetchUsdRate } from '../currency';
-import { campaignMetrics, rowCost, rowRevenue } from '../metrics';
+import { campaignMetrics, rowCost, rowRevenue, monthlyTotals, currentMonthKey } from '../metrics';
 import { isIgnoredCampaignName } from '../googleAdsSync';
 import Field from '../components/Field.jsx';
 import StatCard from '../components/StatCard.jsx';
@@ -67,17 +67,16 @@ export default function DashboardView({ data, setData, onOpenCampaignHistory }) 
   const grand = campaignTotals.reduce((a, c) => ({ cost: a.cost + c.cost, revenue: a.revenue + c.revenue, profit: a.profit + c.profit }), { cost: 0, revenue: 0, profit: 0 });
   const grandRoi = grand.cost > 0 ? grand.profit / grand.cost : null;
 
-  const monthly = useMemo(() => {
-    const map = {};
-    campaigns.forEach((c) => (c.history || []).forEach((r) => {
-      if (!r.date) return;
-      const key = String(r.date).slice(0, 7); // YYYY-MM
-      const month = Number(key.slice(5, 7));
-      if (!map[key]) map[key] = { key, label: `${MONTHS[month - 1]}/${key.slice(2, 4)}`, cost: 0, revenue: 0 };
-      map[key].cost += rowCost(r); map[key].revenue += rowRevenue(r);
-    }));
-    return Object.values(map).sort((a, b) => a.key.localeCompare(b.key)).map((m) => ({ ...m, profit: round2(m.revenue - m.cost), goal: settings.goals?.[m.key] || null }));
-  }, [campaigns, settings.goals]);
+  const monthly = useMemo(
+    () => monthlyTotals(campaigns).map((m) => ({
+      ...m,
+      label: `${MONTHS[Number(m.key.slice(5, 7)) - 1]}/${m.key.slice(2, 4)}`,
+      profit: round2(m.profit),
+      goal: settings.goals?.[m.key] || null,
+    })),
+    [campaigns, settings.goals],
+  );
+  const monthKey = currentMonthKey();
 
   // Totais diários somando o histórico de TODAS as campanhas, dia a dia.
   const dailyTotals = useMemo(() => {
@@ -216,6 +215,29 @@ export default function DashboardView({ data, setData, onOpenCampaignHistory }) 
               </div>
             </div>
           )}
+
+          <div className="ec-card">
+            <div className="ec-card-title">Resultado mês a mês</div>
+            <p className="ec-field-hint" style={{ marginBottom: 8 }}>Soma do histórico de todas as campanhas, agrupada por mês (mais recente primeiro).</p>
+            <div className="ec-table-wrap" style={{ maxHeight: 420, overflowY: 'auto' }}>
+              <table className="ec-table">
+                <thead><tr><th>Mês</th><th>Investido</th><th>Faturado</th><th>Resultado</th><th>ROI</th><th>Conv.</th></tr></thead>
+                <tbody>
+                  {[...monthly].reverse().map((m) => (
+                    <tr key={m.key} className={m.key === monthKey ? 'is-current' : ''}>
+                      <td className="mono">{m.label}{m.key === monthKey ? ' (atual)' : ''}</td>
+                      <td className="mono">{money(m.cost)}</td>
+                      <td className="mono">{money(m.revenue)}</td>
+                      <td className={`mono ${m.profit >= 0 ? 'pos' : 'neg'}`}>{money(m.profit)}</td>
+                      <td className={`mono ${m.roi > 0 ? 'pos' : m.roi < 0 ? 'neg' : ''}`}>{fmtPct(m.roi)}</td>
+                      <td className="mono">{fmtNum(m.conversions)}</td>
+                    </tr>
+                  ))}
+                  {monthly.length === 0 && <tr><td colSpan={6} className="ec-table-empty">Nenhum registro no histórico ainda.</td></tr>}
+                </tbody>
+              </table>
+            </div>
+          </div>
 
           <div className="ec-card">
             <div className="ec-card-title">Resumo por campanha</div>

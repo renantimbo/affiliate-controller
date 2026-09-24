@@ -62,6 +62,11 @@
 .ec-ticker-item strong.profit { color: var(--profit); }
 .ec-ticker-item strong.loss { color: var(--loss); }
 .ec-ticker-divider { width:1px; height:20px; background:var(--border); flex-shrink:0; }
+.ec-ticker-group { display:flex; flex-direction:column; gap:4px; flex-shrink:0; }
+.ec-ticker-group-label { font-size:9px; font-weight:700; text-transform:uppercase; letter-spacing:0.9px; color:var(--amber); white-space:nowrap; }
+.ec-ticker-group-items { display:flex; align-items:center; gap:14px; }
+.ec-table tr.is-current td { background: rgba(227,167,60,0.08); font-weight:600; }
+.ec-ticker-sep { width:2px; align-self:stretch; background:var(--border); border-radius:1px; flex-shrink:0; margin:0 6px; }
 
 .ec-main { padding: 18px; overflow-y:auto; flex: 1; max-width: 1180px; width: 100%; margin: 0 auto; }
 .ec-view { display:flex; flex-direction:column; gap:16px; }

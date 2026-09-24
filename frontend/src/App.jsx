@@ -3,9 +3,10 @@ import {
   Package, LayoutDashboard,
   Rocket, Loader2, Plug, LogOut,
 } from 'lucide-react';
-import { fmtMoney, fmtPct } from './format';
+import { fmtMoney, fmtPct, MONTHS } from './format';
 import { toDisplayValue } from './currency';
-import { grandTotals } from './metrics';
+import { grandTotals, monthlyTotals, currentMonthKey } from './metrics';
+import { removeIgnoredCampaigns } from './googleAdsSync';
 import { useAppData } from './hooks/useAppData';
 import { useAuth } from './hooks/useAuth';
 import LoginView from './views/LoginView.jsx';
@@ -64,10 +65,21 @@ export default function App() {
     }
   }, [refreshAuth]);
 
+  // Mesmo recorte do Dashboard: campanhas "aquecimento" não entram nos totais.
+  const tickerCampaigns = useMemo(() => removeIgnoredCampaigns(data.campaigns), [data.campaigns]);
+
   const grand = useMemo(() => {
-    const { cost, revenue, profit } = grandTotals(data.campaigns);
+    const { cost, revenue, profit } = grandTotals(tickerCampaigns);
     return { cost, revenue, profit, roi: cost > 0 ? profit / cost : null };
-  }, [data.campaigns]);
+  }, [tickerCampaigns]);
+
+  const monthKey = currentMonthKey();
+  const monthLabel = `${MONTHS[Number(monthKey.slice(5, 7)) - 1]}/${monthKey.slice(2, 4)}`;
+  const month = useMemo(
+    () => monthlyTotals(tickerCampaigns).find((m) => m.key === monthKey)
+      || { cost: 0, revenue: 0, profit: 0, roi: null },
+    [tickerCampaigns, monthKey],
+  );
 
   const dashCur = data.settings.dashCurrency || 'US$';
   const tickerMoney = (v) => fmtMoney(toDisplayValue(v, dashCur, data.settings.usdRate), dashCur);
@@ -130,13 +142,9 @@ export default function App() {
         </div>
 
         <div className="ec-ticker">
-          <div className="ec-ticker-item"><span>Investido</span><strong className="loss">{tickerMoney(grand.cost)}</strong></div>
-          <div className="ec-ticker-divider" />
-          <div className="ec-ticker-item"><span>Faturado</span><strong className="profit">{tickerMoney(grand.revenue)}</strong></div>
-          <div className="ec-ticker-divider" />
-          <div className="ec-ticker-item"><span>Resultado</span><strong className={grand.profit >= 0 ? 'profit' : 'loss'}>{tickerMoney(grand.profit)}</strong></div>
-          <div className="ec-ticker-divider" />
-          <div className="ec-ticker-item"><span>ROI</span><strong className={grand.roi >= 0 ? 'profit' : 'loss'}>{fmtPct(grand.roi)}</strong></div>
+          <TickerGroup label="Total" totals={grand} money={tickerMoney} />
+          <div className="ec-ticker-sep" />
+          <TickerGroup label={`Mês atual · ${monthLabel}`} totals={month} money={tickerMoney} />
         </div>
       </header>
 
@@ -168,6 +176,23 @@ export default function App() {
           </Suspense>
         )}
       </main>
+    </div>
+  );
+}
+
+function TickerGroup({ label, totals, money }) {
+  return (
+    <div className="ec-ticker-group">
+      <span className="ec-ticker-group-label">{label}</span>
+      <div className="ec-ticker-group-items">
+        <div className="ec-ticker-item"><span>Investido</span><strong className="loss">{money(totals.cost)}</strong></div>
+        <div className="ec-ticker-divider" />
+        <div className="ec-ticker-item"><span>Faturado</span><strong className="profit">{money(totals.revenue)}</strong></div>
+        <div className="ec-ticker-divider" />
+        <div className="ec-ticker-item"><span>Resultado</span><strong className={totals.profit >= 0 ? 'profit' : 'loss'}>{money(totals.profit)}</strong></div>
+        <div className="ec-ticker-divider" />
+        <div className="ec-ticker-item"><span>ROI</span><strong className={totals.roi >= 0 ? 'profit' : 'loss'}>{fmtPct(totals.roi)}</strong></div>
+      </div>
     </div>
   );
 }
