@@ -69,3 +69,23 @@ export function monthlyTotals(campaigns) {
       return { ...m, profit, roi: m.cost > 0 ? profit / m.cost : null };
     });
 }
+
+/**
+ * Totais de todas as campanhas somando só os dias do histórico cuja data
+ * (YYYY-MM-DD) começa com `datePrefix` — "2026" = ano, "2026-11" = mês,
+ * "2026-11-05" = dia. Inclui cliques e impressões além dos valores.
+ */
+export function periodTotals(campaigns, datePrefix) {
+  const t = { cost: 0, revenue: 0, clicks: 0, impressions: 0 };
+  for (const c of campaigns) {
+    for (const r of c.history || []) {
+      if (!r.date || !String(r.date).startsWith(datePrefix)) continue;
+      t.cost += rowCost(r);
+      t.revenue += rowRevenue(r);
+      t.clicks += num(r.clicks);
+      t.impressions += num(r.impressions);
+    }
+  }
+  const profit = t.revenue - t.cost;
+  return { ...t, profit, roi: t.cost > 0 ? profit / t.cost : null };
+}

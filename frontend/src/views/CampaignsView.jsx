@@ -205,8 +205,11 @@ export default function CampaignsView({
     [campaigns],
   );
 
+  // Ativas sempre na frente das pausadas; dentro de cada status, as mais novas primeiro.
   const sortedCampaigns = useMemo(
-    () => [...visibleCampaigns].sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0)),
+    () => [...visibleCampaigns].sort((a, b) => (
+      (b.status === 'ativo') - (a.status === 'ativo') || (b.createdAt || 0) - (a.createdAt || 0)
+    )),
     [visibleCampaigns],
   );
 
@@ -220,7 +223,11 @@ export default function CampaignsView({
       }
       groups.get(key).items.push(c);
     });
-    return Array.from(groups.values()).sort((a, b) => a.label.localeCompare(b.label, 'pt-BR'));
+    // Grupos com alguma campanha ativa vêm antes dos que só têm pausadas.
+    const hasActive = (g) => g.items.some((c) => c.status === 'ativo');
+    return Array.from(groups.values()).sort((a, b) => (
+      hasActive(b) - hasActive(a) || a.label.localeCompare(b.label, 'pt-BR')
+    ));
   }, [sortedCampaigns, connections]);
 
   if (historyCampaign) {
