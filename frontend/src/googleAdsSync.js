@@ -108,19 +108,81 @@ export function isoLocalDate(date) {
   return `${y}-${m}-${d}`;
 }
 
+/** Teto de dias por consulta (limite do endpoint /metrics do backend). */
 const MAX_RANGE_DAYS = 365;
+/**
+ * Campanhas com histórico completo só rebuscam os últimos dias: conversões de
+ * afiliado podem ser atribuídas com atraso, mas dias antigos não mudam mais.
+ */
+export const RECENT_REFRESH_DAYS = 90;
+
+const addDays = (date, n) => { const d = new Date(date); d.setDate(d.getDate() + n); return d; };
+const fromIso = (iso) => new Date(`${iso}T00:00:00`);
 
 /**
- * Intervalo pra buscar o histórico: desde a criação da campanha até hoje,
- * limitado a 365 dias (teto da própria API do Google Ads).
+ * Quebra o período [startIso, hoje] em blocos de até 365 dias, para buscar o
+ * histórico de TODO o tempo da campanha (não só o último ano). Sem data de
+ * início, cai no último ano.
  */
-export function historyDateRange(campaignStartDate) {
-  const end = new Date();
-  const cutoff = new Date(end);
-  cutoff.setDate(cutoff.getDate() - (MAX_RANGE_DAYS - 1));
-  const start = campaignStartDate ? new Date(`${campaignStartDate}T00:00:00`) : cutoff;
-  const effectiveStart = start > cutoff ? start : cutoff;
-  return { startDate: isoLocalDate(effectiveStart), endDate: isoLocalDate(end) };
+export function historyChunks(startIso, endDate = new Date()) {
+  const end = fromIso(isoLocalDate(endDate));
+  let cur = startIso ? fromIso(startIso) : addDays(end, -(MAX_RANGE_DAYS - 1));
+  if (cur > end) cur = end;
+  const chunks = [];
+  while (cur <= end) {
+    const chunkEnd = addDays(cur, MAX_RANGE_DAYS - 1);
+    const last = chunkEnd < end ? chunkEnd : end;
+    chunks.push({ startDate: isoLocalDate(cur), endDate: isoLocalDate(last) });
+    cur = addDays(last, 1);
+  }
+  return chunks;
+}
+
+/** Data de início (YYYY-MM-DD) usada para o histórico de uma campanha do app. */
+export function campaignStartIso(campaign) {
+  return campaign.createdAt ? isoLocalDate(new Date(campaign.createdAt)) : null;
+}
+
+/**
+ * Histórico completo = começa no dia de início da campanha e não tem dias
+ * faltando no meio (o backend devolve todos os dias do período, mesmo sem gasto).
+ */
+export function isHistoryComplete(campaign) {
+  const dates = Array.from(new Set((campaign.history || []).map((r) => r.date))).sort();
+  if (!dates.length) return false;
+  const startIso = campaignStartIso(campaign);
+  if (startIso && dates[0] > startIso) return false;
+  const span = Math.round((fromIso(dates[dates.length - 1]) - fromIso(dates[0])) / 86400000) + 1;
+  return span === dates.length;
+}
+
+/**
+ * Períodos a buscar no Google Ads para uma campanha já existente:
+ * - histórico incompleto (falta o começo ou tem buracos) -> todo o período desde o início;
+ * - ativa e completa -> só os últimos RECENT_REFRESH_DAYS dias;
+ * - pausada/removida e completa -> nada.
+ * `full: true` força buscar tudo (botão "Atualizar" de uma campanha).
+ */
+export function historyRefreshRanges(campaign, { full = false } = {}) {
+  const startIso = campaignStartIso(campaign);
+  if (full || !isHistoryComplete(campaign)) return historyChunks(startIso);
+  if (campaign.status !== 'ativo') return [];
+  const recent = isoLocalDate(addDays(new Date(), -(RECENT_REFRESH_DAYS - 1)));
+  return historyChunks(startIso && startIso > recent ? startIso : recent);
+}
+
+/** Roda `fn` sobre os itens com no máximo `limit` execuções ao mesmo tempo. */
+export async function mapWithConcurrency(items, limit, fn) {
+  const results = new Array(items.length);
+  let next = 0;
+  const worker = async () => {
+    while (next < items.length) {
+      const i = next++;
+      results[i] = await fn(items[i], i);
+    }
+  };
+  await Promise.all(Array.from({ length: Math.min(limit, items.length) }, worker));
+  return results;
 }
 
 /** Nome de exibição da MCC (ou conta direta) de um vínculo googleAdsLink. */

@@ -8,8 +8,8 @@ import { campaignMetrics } from '../metrics';
 import { getMetrics, syncConnection } from '../googleAdsApi';
 import {
   mergeHistory, flattenCampaigns, campaignKey, campaignLinkKey, buildCampaignFromDiscovered, mccLabel,
-  dedupeCampaigns, syncCampaignMeta, isIgnoredCampaignName, removeIgnoredCampaigns, historyDateRange,
-  isoLocalDate, trimHistoryToStart, currencySymbol, isAccountActive,
+  dedupeCampaigns, syncCampaignMeta, isIgnoredCampaignName, removeIgnoredCampaigns, historyChunks,
+  historyRefreshRanges, campaignStartIso, mapWithConcurrency, trimHistoryToStart, currencySymbol, isAccountActive,
 } from '../googleAdsSync';
 import CampaignHistory from './CampaignHistory.jsx';
 import BackupRestoreButtons from '../components/BackupRestoreButtons.jsx';
@@ -18,9 +18,9 @@ const STATUS_LABELS = { ativo: 'Ativo', pausado: 'Pausado', testando: 'Testando'
 
 /**
  * Tela de campanhas: cada card nasce automaticamente de uma campanha real do
- * Google Ads (1 campanha = 1 card), com o histórico buscado desde a data de
- * início da campanha (limite de 365 dias da API). "Histórico" abre uma página
- * própria (CampaignHistory).
+ * Google Ads (1 campanha = 1 card), com o histórico de TODO o tempo, desde a
+ * data de início da campanha (buscado em blocos de até 365 dias). "Histórico"
+ * abre uma página própria (CampaignHistory).
  */
 export default function CampaignsView({
   data, campaigns, setData, commit, connections, onRefreshConnections, historyId, setHistoryId,
@@ -47,14 +47,18 @@ export default function CampaignsView({
     }
   };
 
-  /** Busca no Google Ads o histórico diário de uma campanha (desde a criação). */
-  const fetchCampaignHistory = async (c) => {
-    const link = c.googleAdsLink;
-    const startIso = c.createdAt ? isoLocalDate(new Date(c.createdAt)) : null;
-    const { rows, currency } = await getMetrics(
-      link.connectionId, link.mccId, link.customerId,
-      { ...historyDateRange(startIso), campaignId: link.campaignId, campaignName: link.campaignName },
-    );
+  /** Busca no Google Ads o histórico diário de uma campanha nos períodos `ranges`. */
+  const fetchHistoryRanges = async (link, ranges) => {
+    let rows = [];
+    let currency = '';
+    for (const range of ranges) {
+      const res = await getMetrics(
+        link.connectionId, link.mccId, link.customerId,
+        { ...range, campaignId: link.campaignId, campaignName: link.campaignName },
+      );
+      rows = rows.concat(res.rows || []);
+      currency = res.currency || currency;
+    }
     return { rows, currency, count: rows.length };
   };
 
@@ -64,7 +68,7 @@ export default function CampaignsView({
    * busca, senão ajustes manuais feitos nesse meio-tempo seriam sobrescritos.
    */
   const applyFetchedHistory = (c, fetched) => {
-    const startIso = c.createdAt ? isoLocalDate(new Date(c.createdAt)) : null;
+    const startIso = campaignStartIso(c);
     const merged = mergeHistory(c.history, fetched.rows);
     return {
       ...c,
@@ -92,16 +96,20 @@ export default function CampaignsView({
         current = await commit((d) => ({ ...d, campaigns: trimHistoryToStart(syncCampaignMeta(d.campaigns, discovered)) }));
       }
 
-      // Atualiza o histórico das campanhas ativas que já existem (a criação de campanha
-      // nova já busca o histórico dela; isso cobre as que já tinham card antes).
-      const activeExisting = current.campaigns.filter((c) => c.status === 'ativo' && c.googleAdsLink?.connectionId && c.googleAdsLink?.customerId);
-      const refreshed = await Promise.all(activeExisting.map(async (c) => {
+      // Atualiza o histórico das campanhas que já existem: as ativas buscam os dias
+      // recentes, e qualquer campanha (ativa, pausada ou removida) com histórico
+      // incompleto busca todo o período desde o início.
+      const toRefresh = current.campaigns
+        .filter((c) => c.googleAdsLink?.connectionId && c.googleAdsLink?.customerId)
+        .map((c) => ({ c, ranges: historyRefreshRanges(c) }))
+        .filter((x) => x.ranges.length > 0);
+      const refreshed = await mapWithConcurrency(toRefresh, 6, async ({ c, ranges }) => {
         try {
-          return { id: c.id, ...(await fetchCampaignHistory(c)) };
+          return { id: c.id, ...(await fetchHistoryRanges(c.googleAdsLink, ranges)) };
         } catch (e) {
           return null;
         }
-      }));
+      });
       const refreshedById = new Map(refreshed.filter(Boolean).map((r) => [r.id, r]));
       if (refreshedById.size > 0) {
         current = await commit((d) => ({
@@ -121,22 +129,21 @@ export default function CampaignsView({
 
       const parts = [];
       if (!synced.length) parts.push('Nenhuma conexão Google Ads sincronizada.');
-      if (refreshedById.size > 0) parts.push(`histórico de ${refreshedById.size} campanha(s) ativa(s) atualizado`);
+      if (refreshedById.size > 0) parts.push(`histórico de ${refreshedById.size} campanha(s) atualizado`);
       if (newlyFound.length === 0) {
         setDiscoveryMsg(parts.length ? `${parts.join(', ')}.` : 'Status das campanhas atualizado. Nenhuma campanha nova encontrada.');
       } else {
-        const newCampaigns = await Promise.all(newlyFound.map(async (found) => {
+        const newCampaigns = await mapWithConcurrency(newlyFound, 6, async (found) => {
           const base = buildCampaignFromDiscovered(found);
           try {
-            const { rows, currency } = await getMetrics(
-              found.connectionId, found.mccId, found.customerId,
-              { ...historyDateRange(found.campaignStartDate), campaignId: found.campaignId, campaignName: found.campaignName },
-            );
+            const { rows, currency } = await fetchHistoryRanges(base.googleAdsLink, historyChunks(found.campaignStartDate));
             return { ...base, currency: currency || base.currency, history: mergeHistory([], rows) };
           } catch (e) {
+            // Sem histórico agora: na próxima atualização ela aparece como incompleta
+            // e o histórico inteiro é buscado.
             return base;
           }
-        }));
+        });
         await commit((d) => {
           // Se outra aba já criou alguma dessas campanhas, não duplica.
           const have = new Set(d.campaigns.map(campaignLinkKey).filter(Boolean));
@@ -178,7 +185,7 @@ export default function CampaignsView({
     setBusy((b) => ({ ...b, [c.id]: true }));
     setMsgs((m) => ({ ...m, [c.id]: '' }));
     try {
-      const fetched = await fetchCampaignHistory(c);
+      const fetched = await fetchHistoryRanges(link, historyRefreshRanges(c, { full: true }));
       await commit((d) => ({
         ...d,
         campaigns: d.campaigns.map((x) => (x.id === c.id ? applyFetchedHistory(x, fetched) : x)),

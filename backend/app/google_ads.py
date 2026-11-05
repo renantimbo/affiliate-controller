@@ -141,14 +141,18 @@ def discover_accounts(refresh_token: str) -> dict:
 
 
 def list_campaigns(refresh_token: str, mcc_id: str, customer_id: str) -> list[dict]:
-    """Campanhas ativas de uma conta (para auto-vínculo por nome)."""
+    """Todas as campanhas de uma conta, inclusive pausadas e removidas.
+
+    Removidas entram de propósito: o app guarda o histórico de todas as campanhas
+    de todo o tempo, e uma campanha removida no Google Ads continua tendo custo e
+    faturamento que fazem parte do resultado.
+    """
     try:
         client = _build_client(refresh_token, login_customer_id=mcc_id or customer_id)
         service = client.get_service("GoogleAdsService")
         query = """
             SELECT campaign.id, campaign.name, campaign.status, campaign.start_date_time
             FROM campaign
-            WHERE campaign.status != 'REMOVED'
         """
         campaigns = []
         for batch in service.search_stream(customer_id=_digits(customer_id), query=query):
@@ -244,9 +248,9 @@ def _campaign_settings(
         client = _build_client(refresh_token, login_customer_id=mcc_id or customer_id)
         service = client.get_service("GoogleAdsService")
         cid = _digits(customer_id)
-        campaign_filter = ""
-        if resolved_id:
-            campaign_filter = f" AND campaign.id = {resolved_id}"
+        # Com o ID em mãos, a campanha é buscada mesmo se removida (o histórico dela
+        # também é guardado); sem ID, as removidas ficam de fora da busca por nome.
+        where = f"campaign.id = {resolved_id}" if resolved_id else "campaign.status != 'REMOVED'"
         query = f"""
             SELECT
               campaign.id,
@@ -257,8 +261,7 @@ def _campaign_settings(
               campaign_budget.amount_micros,
               campaign_budget.total_amount_micros
             FROM campaign
-            WHERE campaign.status != 'REMOVED'
-            {campaign_filter}
+            WHERE {where}
         """
         cpa_values = []
         budget_micros = 0
