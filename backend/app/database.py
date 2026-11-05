@@ -102,6 +102,30 @@ def init_db():
                 """
             )
 
+        kv_cols = _table_cols(conn, "kv_store")
+        if "version" not in kv_cols:
+            conn.execute("ALTER TABLE kv_store ADD COLUMN version INTEGER NOT NULL DEFAULT 1")
+
+        # Cópias das versões anteriores de cada chave: toda gravação guarda aqui o
+        # valor que está sendo substituído, para dar pra recuperar dados sobrescritos.
+        conn.execute(
+            """
+            CREATE TABLE IF NOT EXISTS kv_store_history (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                key TEXT NOT NULL,
+                shared INTEGER NOT NULL,
+                version INTEGER NOT NULL,
+                value TEXT NOT NULL,
+                updated_at TEXT NOT NULL,
+                replaced_at TEXT NOT NULL DEFAULT (datetime('now')),
+                replaced_by INTEGER
+            )
+            """
+        )
+        conn.execute(
+            "CREATE INDEX IF NOT EXISTS idx_kv_history_key ON kv_store_history (key, shared, id)"
+        )
+
         oauth_cols = _table_cols(conn, "oauth_states")
         if "code_verifier" not in oauth_cols:
             conn.execute("ALTER TABLE oauth_states ADD COLUMN code_verifier TEXT NOT NULL DEFAULT ''")

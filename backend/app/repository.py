@@ -14,23 +14,55 @@ class InvalidJSONError(ValueError):
     """Levantada quando o valor a gravar não é uma string JSON válida."""
 
 
+class VersionConflictError(Exception):
+    """A gravação partiu de uma versão que não é mais a atual no servidor.
+
+    Acontece quando outra aba/dispositivo salvou depois que este cliente leu os
+    dados. Aceitar a gravação apagaria o que o outro salvou, então ela é recusada.
+    """
+
+    def __init__(self, current: dict | None):
+        self.current = current
+        super().__init__("os dados foram alterados em outro lugar")
+
+
+# Quantas versões anteriores de cada chave ficam guardadas em kv_store_history.
+HISTORY_KEEP = 200
+
+
+def _row_to_item(row) -> dict:
+    return {
+        "key": row["key"],
+        "value": row["value"],
+        "shared": bool(row["shared"]),
+        "version": int(row["version"]),
+        "updatedAt": row["updated_at"],
+    }
+
+
 def get_item(key: str, shared: bool) -> dict | None:
-    """Retorna {key, value, shared} para a chave, ou None se não existir."""
+    """Retorna {key, value, shared, version, updatedAt} da chave, ou None se não existir."""
     with get_conn() as conn:
         row = conn.execute(
-            "SELECT key, value, shared FROM kv_store WHERE key = ? AND shared = ?",
+            "SELECT key, value, shared, version, updated_at FROM kv_store WHERE key = ? AND shared = ?",
             (key, int(shared)),
         ).fetchone()
-    if row is None:
-        return None
-    return {"key": row["key"], "value": row["value"], "shared": bool(row["shared"])}
+    return None if row is None else _row_to_item(row)
 
 
-def set_item(key: str, value: str, shared: bool) -> dict:
-    """Grava (ou atualiza) o valor da chave.
+def set_item(
+    key: str,
+    value: str,
+    shared: bool,
+    base_version: int,
+    user_id: int | None = None,
+) -> dict:
+    """Grava o valor da chave se `base_version` ainda for a versão atual.
 
-    Valida que `value` é JSON válido — é isso que torna o store um "banco de
-    dados em JSON" e não um texto qualquer. Levanta InvalidJSONError caso não seja.
+    `base_version` é a versão que o cliente leu (0 = a chave ainda não existia).
+    Se outro cliente gravou nesse meio-tempo, levanta VersionConflictError em vez
+    de sobrescrever. O valor substituído é copiado para kv_store_history.
+    Levanta InvalidJSONError se `value` não for JSON válido.
     """
     try:
         json.loads(value)
@@ -38,18 +70,86 @@ def set_item(key: str, value: str, shared: bool) -> dict:
         raise InvalidJSONError(str(exc)) from exc
 
     with get_conn() as conn:
-        conn.execute(
+        # BEGIN IMMEDIATE trava a escrita: ler a versão e gravar viram uma operação só.
+        conn.execute("BEGIN IMMEDIATE")
+        try:
+            row = conn.execute(
+                "SELECT key, value, shared, version, updated_at FROM kv_store WHERE key = ? AND shared = ?",
+                (key, int(shared)),
+            ).fetchone()
+            current_version = int(row["version"]) if row else 0
+            if base_version != current_version:
+                raise VersionConflictError(_row_to_item(row) if row else None)
+
+            if row is not None and row["value"] == value:
+                conn.rollback()
+                return _row_to_item(row)
+
+            if row is not None:
+                conn.execute(
+                    """
+                    INSERT INTO kv_store_history (key, shared, version, value, updated_at, replaced_by)
+                    VALUES (?, ?, ?, ?, ?, ?)
+                    """,
+                    (key, int(shared), row["version"], row["value"], row["updated_at"], user_id),
+                )
+                conn.execute(
+                    """
+                    DELETE FROM kv_store_history
+                    WHERE key = ? AND shared = ? AND id NOT IN (
+                        SELECT id FROM kv_store_history WHERE key = ? AND shared = ?
+                        ORDER BY id DESC LIMIT ?
+                    )
+                    """,
+                    (key, int(shared), key, int(shared), HISTORY_KEEP),
+                )
+
+            new_version = current_version + 1
+            conn.execute(
+                """
+                INSERT INTO kv_store (key, shared, value, version, updated_at)
+                VALUES (?, ?, ?, ?, datetime('now'))
+                ON CONFLICT(key, shared) DO UPDATE SET
+                    value = excluded.value,
+                    version = excluded.version,
+                    updated_at = excluded.updated_at
+                """,
+                (key, int(shared), value, new_version),
+            )
+            saved = conn.execute(
+                "SELECT key, value, shared, version, updated_at FROM kv_store WHERE key = ? AND shared = ?",
+                (key, int(shared)),
+            ).fetchone()
+            conn.commit()
+        except BaseException:
+            if conn.in_transaction:
+                conn.rollback()
+            raise
+    return _row_to_item(saved)
+
+
+def list_history(key: str, shared: bool, limit: int = 50) -> list[dict]:
+    """Versões anteriores da chave (mais recente primeiro), sem o valor."""
+    with get_conn() as conn:
+        rows = conn.execute(
             """
-            INSERT INTO kv_store (key, shared, value, updated_at)
-            VALUES (?, ?, ?, datetime('now'))
-            ON CONFLICT(key, shared) DO UPDATE SET
-                value = excluded.value,
-                updated_at = excluded.updated_at
+            SELECT id, version, updated_at, replaced_at, replaced_by, length(value) AS size
+            FROM kv_store_history WHERE key = ? AND shared = ?
+            ORDER BY id DESC LIMIT ?
             """,
-            (key, int(shared), value),
-        )
-        conn.commit()
-    return {"key": key, "value": value, "shared": shared}
+            (key, int(shared), limit),
+        ).fetchall()
+    return [
+        {
+            "id": r["id"],
+            "version": r["version"],
+            "updatedAt": r["updated_at"],
+            "replacedAt": r["replaced_at"],
+            "replacedBy": r["replaced_by"],
+            "size": r["size"],
+        }
+        for r in rows
+    ]
 
 
 def delete_item(key: str, shared: bool) -> bool:

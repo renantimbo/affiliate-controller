@@ -87,7 +87,14 @@ export default function AccountsView({ connections, campaigns, setData, commit, 
       });
       if (res.campaigns?.length && commit) {
         const byId = Object.fromEntries(res.campaigns.map((c) => [c.id, c]));
-        await commit((d) => ({ ...d, campaigns: d.campaigns.map((c) => byId[c.id] || c) }));
+        // Só o vínculo muda no auto-link; aplicar só ele sobre o estado atual evita
+        // trocar a campanha inteira (e o histórico) pela cópia enviada ao servidor.
+        await commit((d) => ({
+          ...d,
+          campaigns: d.campaigns.map((c) => (byId[c.id]
+            ? { ...c, googleAdsLink: byId[c.id].googleAdsLink, googleAdsCustomerId: byId[c.id].googleAdsCustomerId }
+            : c)),
+        }));
       }
       await onRefresh();
       const linked = (res.autoLinks || []).filter((l) => l.status === 'linked');

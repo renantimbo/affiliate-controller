@@ -29,7 +29,13 @@ export function isIgnoredCampaignName(name) {
 export function mergeHistory(existing, imported) {
   const byDate = new Map((existing || []).map((r) => [r.date, r]));
   imported.forEach((row) => {
-    const prev = byDate.get(row.date);
+    let prev = byDate.get(row.date);
+    // Ao juntar duas cópias da mesma campanha (dedupeCampaigns), o ajuste manual
+    // pode estar na cópia "importada" — não pode se perder. (Linhas vindas do
+    // Google Ads nunca têm manualConversions, então isso não afeta a sincronização.)
+    if (row.manualConversions && !prev?.manualConversions) {
+      prev = { ...prev, ...row, id: prev?.id || row.id, notes: prev?.notes || row.notes || '' };
+    }
     const manual = !!prev?.manualConversions;
     byDate.set(row.date, {
       id: prev?.id || uid(),

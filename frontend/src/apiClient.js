@@ -27,7 +27,10 @@ export async function apiRequest(path, options = {}) {
   if (res.status === 404) return null;
   const body = await res.json().catch(() => null);
   if (!res.ok) {
-    throw new Error(body?.detail || `Erro ${res.status} ao falar com o backend`);
+    const err = new Error(body?.detail || `Erro ${res.status} ao falar com o backend`);
+    err.status = res.status;
+    err.body = body;
+    throw err;
   }
   return body;
 }

@@ -38,7 +38,10 @@ export default function App() {
     user, connections, loading: authLoading, error: authError, notice: authNotice, dismissNotice,
     refresh: refreshAuth, logout,
   } = useAuth();
-  const { data, setData, commit, loading: dataLoading } = useAppData();
+  const {
+    data, setData, commit, loading: dataLoading, loadError: dataLoadError, reload: reloadData,
+    notice: dataNotice, dismissNotice: dismissDataNotice,
+  } = useAppData(!!user);
   const [section, setSection] = useState('criacao');
   const [focusCampaignId, setFocusCampaignId] = useState(null);
 
@@ -102,6 +105,17 @@ export default function App() {
     return <LoginView error={authError || authNotice} />;
   }
 
+  // Sem os dados carregados nada pode ser exibido nem salvo (salvar um estado
+  // vazio por cima apagaria tudo), então a única saída é tentar de novo.
+  if (dataLoadError) {
+    return (
+      <div className="ec-root ec-loading" style={{ flexDirection: 'column', gap: 12 }}>
+        <span>Não foi possível carregar os dados: {dataLoadError}</span>
+        <button type="button" className="ec-btn ec-btn-ghost ec-btn-xs" onClick={reloadData}>Tentar de novo</button>
+      </div>
+    );
+  }
+
   return (
     <div className="ec-root">
       <header className="ec-header">
@@ -153,6 +167,12 @@ export default function App() {
           <div className="ec-card" style={{ marginBottom: 12, display: 'flex', justifyContent: 'space-between', gap: 12 }}>
             <p className="ec-field-hint" style={{ color: 'var(--loss)' }}>{authNotice}</p>
             <button type="button" className="ec-btn ec-btn-ghost ec-btn-xs" onClick={dismissNotice}>Fechar</button>
+          </div>
+        )}
+        {dataNotice && (
+          <div className="ec-card" style={{ marginBottom: 12, display: 'flex', justifyContent: 'space-between', gap: 12 }}>
+            <p className="ec-field-hint" style={{ color: 'var(--loss)' }}>{dataNotice}</p>
+            <button type="button" className="ec-btn ec-btn-ghost ec-btn-xs" onClick={dismissDataNotice}>Fechar</button>
           </div>
         )}
         {section === 'criacao' && (

@@ -47,7 +47,7 @@ export default function CampaignsView({
     }
   };
 
-  /** Busca o histórico de uma campanha (desde a criação) e devolve os campos já mesclados/cortados. */
+  /** Busca no Google Ads o histórico diário de uma campanha (desde a criação). */
   const fetchCampaignHistory = async (c) => {
     const link = c.googleAdsLink;
     const startIso = c.createdAt ? isoLocalDate(new Date(c.createdAt)) : null;
@@ -55,11 +55,21 @@ export default function CampaignsView({
       link.connectionId, link.mccId, link.customerId,
       { ...historyDateRange(startIso), campaignId: link.campaignId, campaignName: link.campaignName },
     );
-    const merged = mergeHistory(c.history, rows);
+    return { rows, currency, count: rows.length };
+  };
+
+  /**
+   * Mescla o que veio do Google Ads no histórico da campanha. Roda DENTRO do
+   * commit(), sobre o estado mais recente — nunca sobre uma cópia tirada antes da
+   * busca, senão ajustes manuais feitos nesse meio-tempo seriam sobrescritos.
+   */
+  const applyFetchedHistory = (c, fetched) => {
+    const startIso = c.createdAt ? isoLocalDate(new Date(c.createdAt)) : null;
+    const merged = mergeHistory(c.history, fetched.rows);
     return {
-      currency: currency || c.currency,
+      ...c,
+      currency: fetched.currency || c.currency,
       history: startIso ? merged.filter((r) => r.date >= startIso) : merged,
-      count: rows.length,
     };
   };
 
@@ -96,7 +106,7 @@ export default function CampaignsView({
       if (refreshedById.size > 0) {
         current = await commit((d) => ({
           ...d,
-          campaigns: d.campaigns.map((c) => (refreshedById.has(c.id) ? { ...c, ...refreshedById.get(c.id) } : c)),
+          campaigns: d.campaigns.map((c) => (refreshedById.has(c.id) ? applyFetchedHistory(c, refreshedById.get(c.id)) : c)),
         }));
       }
 
@@ -127,7 +137,12 @@ export default function CampaignsView({
             return base;
           }
         }));
-        await commit((d) => ({ ...d, campaigns: [...newCampaigns, ...d.campaigns] }));
+        await commit((d) => {
+          // Se outra aba já criou alguma dessas campanhas, não duplica.
+          const have = new Set(d.campaigns.map(campaignLinkKey).filter(Boolean));
+          const toAdd = newCampaigns.filter((c) => !have.has(campaignLinkKey(c)));
+          return { ...d, campaigns: [...toAdd, ...d.campaigns] };
+        });
         parts.push(`${newCampaigns.length} campanha(s) nova(s) criada(s)`);
         setDiscoveryMsg(`${parts.join(', ')}.`);
       }
@@ -144,7 +159,8 @@ export default function CampaignsView({
     hasCleaned.current = true;
     const cleaned = dedupeCampaigns(removeIgnoredCampaigns(campaigns));
     if (cleaned.length !== campaigns.length) {
-      commit((d) => ({ ...d, campaigns: cleaned }));
+      // Recalcula sobre o estado mais recente (d), não sobre a cópia da montagem.
+      commit((d) => ({ ...d, campaigns: dedupeCampaigns(removeIgnoredCampaigns(d.campaigns)) })).catch(() => {});
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
@@ -162,12 +178,12 @@ export default function CampaignsView({
     setBusy((b) => ({ ...b, [c.id]: true }));
     setMsgs((m) => ({ ...m, [c.id]: '' }));
     try {
-      const { currency, history, count } = await fetchCampaignHistory(c);
+      const fetched = await fetchCampaignHistory(c);
       await commit((d) => ({
         ...d,
-        campaigns: d.campaigns.map((x) => (x.id === c.id ? { ...x, currency, history } : x)),
+        campaigns: d.campaigns.map((x) => (x.id === c.id ? applyFetchedHistory(x, fetched) : x)),
       }));
-      setMsgs((m) => ({ ...m, [c.id]: `${count} dia(s) atualizado(s).` }));
+      setMsgs((m) => ({ ...m, [c.id]: `${fetched.count} dia(s) atualizado(s).` }));
     } catch (e) {
       setMsgs((m) => ({ ...m, [c.id]: e.message }));
     } finally {
