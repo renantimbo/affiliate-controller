@@ -26,7 +26,7 @@ export function isIgnoredCampaignName(name) {
  * vez de sobrescrever com o que veio do Google Ads — o rastreamento às vezes
  * erra e o ajuste manual precisa "grudar" nas próximas atualizações.
  */
-export function mergeHistory(existing, imported) {
+export function mergeHistory(existing, imported, todayIso = isoLocalDate(new Date())) {
   const byDate = new Map((existing || []).map((r) => [r.date, r]));
   imported.forEach((row) => {
     let prev = byDate.get(row.date);
@@ -37,6 +37,10 @@ export function mergeHistory(existing, imported) {
       prev = { ...prev, ...row, id: prev?.id || row.id, notes: prev?.notes || row.notes || '' };
     }
     const manual = !!prev?.manualConversions;
+    // CPA desejado e orçamento são a configuração ATUAL da campanha. Um dia que já
+    // passou e já tem o valor configurado gravado fica congelado — senão mudar o CPA
+    // hoje reescreveria todo o histórico com o valor novo.
+    const frozen = prev?.cpaSource === 'config' && row.date < todayIso;
     byDate.set(row.date, {
       id: prev?.id || uid(),
       date: row.date,
@@ -45,8 +49,9 @@ export function mergeHistory(existing, imported) {
       conversions: manual ? prev.conversions : row.conversions,
       convValue: manual ? prev.convValue : row.convValue,
       cpc: row.cpc,
-      cpa: row.cpa ?? prev?.cpa ?? 0,
-      budget: row.budget ?? prev?.budget ?? 0,
+      cpa: frozen ? prev.cpa : (row.cpa ?? prev?.cpa ?? 0),
+      budget: frozen ? prev.budget : (row.budget ?? prev?.budget ?? 0),
+      cpaSource: frozen ? prev.cpaSource : (row.cpaSource || prev?.cpaSource || ''),
       notes: prev?.notes || row.notes || '',
       manualConversions: manual,
     });
@@ -158,14 +163,18 @@ export function isHistoryComplete(campaign) {
 
 /**
  * Períodos a buscar no Google Ads para uma campanha já existente:
- * - histórico incompleto (falta o começo ou tem buracos) -> todo o período desde o início;
+ * - histórico incompleto (falta o começo ou tem buracos) ou gravado no formato
+ *   antigo do CPA desejado -> todo o período desde o início;
  * - ativa e completa -> só os últimos RECENT_REFRESH_DAYS dias;
  * - pausada/removida e completa -> nada.
  * `full: true` força buscar tudo (botão "Atualizar" de uma campanha).
  */
 export function historyRefreshRanges(campaign, { full = false } = {}) {
   const startIso = campaignStartIso(campaign);
-  if (full || !isHistoryComplete(campaign)) return historyChunks(startIso);
+  // Linhas sem `cpaSource` foram gravadas antes do CPA desejado passar a ser o valor
+  // configurado (antes misturava a média diária do Google): rebusca tudo uma vez.
+  const legacyCpa = (campaign.history || []).some((r) => !r.cpaSource);
+  if (full || legacyCpa || !isHistoryComplete(campaign)) return historyChunks(startIso);
   if (campaign.status !== 'ativo') return [];
   const recent = isoLocalDate(addDays(new Date(), -(RECENT_REFRESH_DAYS - 1)));
   return historyChunks(startIso && startIso > recent ? startIso : recent);

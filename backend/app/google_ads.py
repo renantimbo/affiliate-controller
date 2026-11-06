@@ -375,6 +375,10 @@ def fetch_daily_metrics(
                 day["target_cpa_weighted"] += tcpa_micros * weight
                 day["target_cpa_weight"] += weight
 
+    # CPA desejado = o valor CONFIGURADO na campanha (fixo), não a métrica
+    # "average_target_cpa", que é uma média que o Google calcula leilão a leilão e
+    # varia todo dia. A média só é usada quando a campanha não tem CPA configurado
+    # nela mesma (ex.: estratégia de lances de portfólio).
     fallback_cpa = round(fallback_tcpa_micros / 1_000_000, 4) if fallback_tcpa_micros else 0
 
     # Preenche TODOS os dias do período, mesmo os sem impressões/cliques — orçamento
@@ -388,12 +392,13 @@ def fetch_daily_metrics(
         if a:
             cost = a["cost_micros"] / 1_000_000
             clicks = a["clicks"]
-            if a["target_cpa_weight"] > 0:
+            if fallback_tcpa_micros > 0:
+                cpa, cpa_source = fallback_cpa, "config"
+            elif a["target_cpa_weight"] > 0:
                 cpa = round(a["target_cpa_weighted"] / a["target_cpa_weight"] / 1_000_000, 4)
-            elif fallback_tcpa_micros > 0:
-                cpa = fallback_cpa
+                cpa_source = "metric"
             else:
-                cpa = 0
+                cpa, cpa_source = 0, "none"
             rows.append({
                 "date": d,
                 "impressions": a["impressions"],
@@ -403,6 +408,7 @@ def fetch_daily_metrics(
                 "cpc": round(cost / clicks, 4) if clicks else 0,
                 "cpa": cpa,
                 "budget": fallback_budget,
+                "cpaSource": cpa_source,
                 "notes": "",
             })
         else:
@@ -415,6 +421,7 @@ def fetch_daily_metrics(
                 "cpc": 0,
                 "cpa": fallback_cpa,
                 "budget": fallback_budget,
+                "cpaSource": "config" if fallback_tcpa_micros > 0 else "none",
                 "notes": "",
             })
         current += timedelta(days=1)
