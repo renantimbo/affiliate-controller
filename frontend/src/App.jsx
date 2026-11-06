@@ -19,9 +19,9 @@ const DailyView = lazy(() => import('./views/DailyView.jsx'));
 
 const MAIN_TABS = [
   { key: 'criacao', label: 'Campanhas', icon: Package },
+  { key: 'diario', label: 'Diário', icon: CalendarDays },
   { key: 'googleads', label: 'Google Ads', icon: Plug },
   { key: 'dashboard', label: 'Dashboard', icon: LayoutDashboard },
-  { key: 'diario', label: 'Diário', icon: CalendarDays },
 ];
 
 function resolveNavFromUrl(tabParam) {
@@ -130,6 +130,13 @@ export default function App() {
             </button>
             <button
               type="button"
+              className={`ec-tab ${section === 'diario' ? 'is-active' : ''}`}
+              onClick={() => setSection('diario')}
+            >
+              <CalendarDays size={14} /><span>Diário</span>
+            </button>
+            <button
+              type="button"
               className={`ec-tab ${section === 'googleads' ? 'is-active' : ''}`}
               onClick={() => setSection('googleads')}
             >
@@ -141,13 +148,6 @@ export default function App() {
               onClick={() => setSection('dashboard')}
             >
               <LayoutDashboard size={14} /><span>Dashboard</span>
-            </button>
-            <button
-              type="button"
-              className={`ec-tab ${section === 'diario' ? 'is-active' : ''}`}
-              onClick={() => setSection('diario')}
-            >
-              <CalendarDays size={14} /><span>Diário</span>
             </button>
           </nav>
           <div className="ec-backup-group">
