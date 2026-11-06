@@ -387,3 +387,39 @@
   .ec-field-pair { grid-template-columns:1fr; }
   .ec-goal-row { grid-template-columns:1fr; gap:4px; }
 }
+
+/* ===== Aba Diário ===== */
+.ec-daily-list { display:flex; flex-direction:column; gap:8px; }
+.ec-daily-day { background:var(--surface); border:1px solid var(--border); border-radius:12px; overflow:hidden; }
+.ec-daily-day.is-open { border-color:var(--accent); }
+.ec-daily-head {
+  width:100%; display:flex; align-items:center; gap:14px; padding:12px 14px;
+  background:none; border:none; color:var(--text); cursor:pointer; text-align:left; font:inherit;
+}
+.ec-daily-head:hover { background:var(--surface2); }
+.ec-daily-chevron { display:flex; color:var(--text-dim); flex-shrink:0; }
+.ec-daily-date { display:flex; flex-direction:column; gap:2px; min-width:118px; flex-shrink:0; }
+.ec-daily-date strong { font-family:'JetBrains Mono', monospace; font-size:13.5px; }
+.ec-daily-date span { font-size:11px; color:var(--text-dim); }
+.ec-daily-metrics { display:flex; flex-wrap:wrap; gap:6px 18px; flex:1; }
+.ec-daily-metric { display:flex; flex-direction:column; gap:1px; white-space:nowrap; }
+.ec-daily-metric span { font-size:9.5px; text-transform:uppercase; letter-spacing:0.6px; color:var(--text-dim); }
+.ec-daily-metric strong { font-family:'JetBrains Mono', monospace; font-size:12.5px; font-weight:600; }
+.ec-daily-metric strong.profit { color:var(--profit); }
+.ec-daily-metric strong.loss { color:var(--loss); }
+.ec-daily-body { overflow-x:auto; border-top:1px solid var(--border); }
+.ec-daily-body .ec-table { width:max-content; min-width:100%; }
+.ec-daily-body .ec-table th:first-child,
+.ec-daily-body .ec-table td:first-child {
+  position:sticky; left:0; z-index:1; background:var(--surface);
+  box-shadow:8px 0 10px -8px rgba(0, 0, 0, 0.35); max-width:280px; overflow:hidden; text-overflow:ellipsis;
+}
+.ec-daily-campaign {
+  background:none; border:none; padding:0; color:var(--text); font:inherit; cursor:pointer; text-align:left;
+  max-width:260px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; display:block;
+}
+.ec-daily-campaign:hover { color:var(--accent); text-decoration:underline; }
+@media (max-width: 640px) {
+  .ec-daily-head { align-items:flex-start; flex-wrap:wrap; }
+  .ec-daily-metrics { flex-basis:100%; padding-left:30px; }
+}

@@ -1,7 +1,7 @@
 import { useMemo, useState, lazy, Suspense, useEffect } from 'react';
 import {
   Package, LayoutDashboard,
-  Rocket, Loader2, Plug, LogOut,
+  Rocket, Loader2, Plug, LogOut, CalendarDays,
 } from 'lucide-react';
 import { fmtMoney, fmtPct, fmtNum, MONTHS } from './format';
 import { toDisplayValue } from './currency';
@@ -15,11 +15,13 @@ import AccountsView from './views/AccountsView.jsx';
 import UserAvatar from './components/UserAvatar.jsx';
 
 const DashboardView = lazy(() => import('./views/DashboardView.jsx'));
+const DailyView = lazy(() => import('./views/DailyView.jsx'));
 
 const MAIN_TABS = [
   { key: 'criacao', label: 'Campanhas', icon: Package },
   { key: 'googleads', label: 'Google Ads', icon: Plug },
   { key: 'dashboard', label: 'Dashboard', icon: LayoutDashboard },
+  { key: 'diario', label: 'Diário', icon: CalendarDays },
 ];
 
 function resolveNavFromUrl(tabParam) {
@@ -29,6 +31,7 @@ function resolveNavFromUrl(tabParam) {
     googleads: 'googleads',
     contas: 'googleads',
     dashboard: 'dashboard',
+    diario: 'diario',
   };
   return map[tabParam] || null;
 }
@@ -139,6 +142,13 @@ export default function App() {
             >
               <LayoutDashboard size={14} /><span>Dashboard</span>
             </button>
+            <button
+              type="button"
+              className={`ec-tab ${section === 'diario' ? 'is-active' : ''}`}
+              onClick={() => setSection('diario')}
+            >
+              <CalendarDays size={14} /><span>Diário</span>
+            </button>
           </nav>
           <div className="ec-backup-group">
             <span className="ec-user-chip" title={user.email}>
@@ -198,6 +208,11 @@ export default function App() {
         {section === 'dashboard' && (
           <Suspense fallback={<div className="ec-empty"><Loader2 className="ec-spin" size={22} /><p>Carregando dashboard…</p></div>}>
             <DashboardView data={data} setData={setData} onOpenCampaignHistory={openCampaignHistory} />
+          </Suspense>
+        )}
+        {section === 'diario' && (
+          <Suspense fallback={<div className="ec-empty"><Loader2 className="ec-spin" size={22} /><p>Carregando diário…</p></div>}>
+            <DailyView data={data} onOpenCampaignHistory={openCampaignHistory} />
           </Suspense>
         )}
       </main>
