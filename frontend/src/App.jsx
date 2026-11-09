@@ -5,7 +5,7 @@ import {
 } from 'lucide-react';
 import { fmtMoney, fmtPct, fmtNum, MONTHS } from './format';
 import { toDisplayValue } from './currency';
-import { periodTotals, currentMonthKey } from './metrics';
+import { periodTotals, currentMonthKey, rowCost, rowRevenue } from './metrics';
 import { removeIgnoredCampaigns, isoLocalDate } from './googleAdsSync';
 import { useAppData } from './hooks/useAppData';
 import { useAuth } from './hooks/useAuth';
@@ -79,6 +79,19 @@ export default function App() {
   const yearKey = todayKey.slice(0, 4);
   const monthKey = currentMonthKey();
   const monthLabel = `${MONTHS[Number(monthKey.slice(5, 7)) - 1]}/${monthKey.slice(2, 4)}`;
+  // Visão geral desde o início da operação: soma todo o histórico, e o rótulo
+  // mostra o mês do primeiro dia com gasto ou venda.
+  const allTime = useMemo(() => periodTotals(tickerCampaigns, ''), [tickerCampaigns]);
+  const firstActiveDate = useMemo(() => {
+    let first = null;
+    tickerCampaigns.forEach((c) => (c.history || []).forEach((r) => {
+      if (r.date && (rowCost(r) > 0 || rowRevenue(r) > 0) && (!first || r.date < first)) first = r.date;
+    }));
+    return first;
+  }, [tickerCampaigns]);
+  const allTimeLabel = firstActiveDate
+    ? `Desde o início · ${MONTHS[Number(firstActiveDate.slice(5, 7)) - 1]}/${firstActiveDate.slice(2, 4)}`
+    : 'Desde o início';
   const year = useMemo(() => periodTotals(tickerCampaigns, yearKey), [tickerCampaigns, yearKey]);
   const month = useMemo(() => periodTotals(tickerCampaigns, monthKey), [tickerCampaigns, monthKey]);
   const today = useMemo(() => periodTotals(tickerCampaigns, todayKey), [tickerCampaigns, todayKey]);
@@ -162,6 +175,8 @@ export default function App() {
         </div>
 
         <div className="ec-ticker">
+          <TickerGroup label={allTimeLabel} totals={allTime} money={tickerMoney} />
+          <div className="ec-ticker-sep" />
           <TickerGroup label={`Ano atual · ${yearKey}`} totals={year} money={tickerMoney} />
           <div className="ec-ticker-sep" />
           <TickerGroup label={`Mês atual · ${monthLabel}`} totals={month} money={tickerMoney} />
