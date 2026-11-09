@@ -1,6 +1,7 @@
 """Conexão e inicialização do SQLite."""
 
 import sqlite3
+import zlib
 from contextlib import contextmanager
 
 from .config import DB_PATH
@@ -125,6 +126,21 @@ def init_db():
         conn.execute(
             "CREATE INDEX IF NOT EXISTS idx_kv_history_key ON kv_store_history (key, shared, id)"
         )
+        compacted = False
+        if "compressed" not in _table_cols(conn, "kv_store_history"):
+            conn.execute(
+                "ALTER TABLE kv_store_history ADD COLUMN compressed INTEGER NOT NULL DEFAULT 0"
+            )
+        # Versões gravadas antes da compactação existir: compacta uma vez.
+        pending = conn.execute(
+            "SELECT id, value FROM kv_store_history WHERE compressed = 0"
+        ).fetchall()
+        for row in pending:
+            conn.execute(
+                "UPDATE kv_store_history SET value = ?, compressed = 1 WHERE id = ?",
+                (zlib.compress(row["value"].encode("utf-8"), 6), row["id"]),
+            )
+            compacted = True
 
         oauth_cols = _table_cols(conn, "oauth_states")
         if "code_verifier" not in oauth_cols:
@@ -135,3 +151,8 @@ def init_db():
             conn.execute("ALTER TABLE oauth_states ADD COLUMN user_id INTEGER")
 
         conn.commit()
+
+        # Depois de compactar as versões antigas, o arquivo só encolhe com VACUUM
+        # (roda uma vez só, na subida em que a compactação acontece).
+        if compacted:
+            conn.execute("VACUUM")

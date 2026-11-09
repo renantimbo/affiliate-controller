@@ -6,6 +6,7 @@ HTTP. Isso mantém as rotas finas e facilita testar a lógica isoladamente.
 """
 
 import json
+import zlib
 
 from .database import get_conn
 
@@ -26,8 +27,40 @@ class VersionConflictError(Exception):
         super().__init__("os dados foram alterados em outro lugar")
 
 
-# Quantas versões anteriores de cada chave ficam guardadas em kv_store_history.
-HISTORY_KEEP = 200
+# Versões anteriores de cada chave ficam em kv_store_history, compactadas (zlib),
+# por HISTORY_DAYS dias. HISTORY_MAX_PER_KEY é só uma trava contra crescimento
+# descontrolado (ex.: um bug gravando sem parar).
+HISTORY_DAYS = 30
+HISTORY_MAX_PER_KEY = 1000
+
+
+def compress_value(value: str) -> bytes:
+    return zlib.compress(value.encode("utf-8"), 6)
+
+
+def decompress_value(stored, compressed: int) -> str:
+    if compressed:
+        return zlib.decompress(stored).decode("utf-8")
+    return stored if isinstance(stored, str) else stored.decode("utf-8")
+
+
+def prune_history(conn) -> None:
+    """Apaga versões com mais de HISTORY_DAYS dias e o excedente por chave."""
+    conn.execute(
+        "DELETE FROM kv_store_history WHERE replaced_at < datetime('now', ?)",
+        (f"-{HISTORY_DAYS} days",),
+    )
+    conn.execute(
+        """
+        DELETE FROM kv_store_history WHERE id IN (
+            SELECT id FROM (
+                SELECT id, ROW_NUMBER() OVER (PARTITION BY key, shared ORDER BY id DESC) AS rn
+                FROM kv_store_history
+            ) WHERE rn > ?
+        )
+        """,
+        (HISTORY_MAX_PER_KEY,),
+    )
 
 
 def _row_to_item(row) -> dict:
@@ -88,21 +121,14 @@ def set_item(
             if row is not None:
                 conn.execute(
                     """
-                    INSERT INTO kv_store_history (key, shared, version, value, updated_at, replaced_by)
-                    VALUES (?, ?, ?, ?, ?, ?)
+                    INSERT INTO kv_store_history
+                        (key, shared, version, value, compressed, updated_at, replaced_by)
+                    VALUES (?, ?, ?, ?, 1, ?, ?)
                     """,
-                    (key, int(shared), row["version"], row["value"], row["updated_at"], user_id),
+                    (key, int(shared), row["version"], compress_value(row["value"]),
+                     row["updated_at"], user_id),
                 )
-                conn.execute(
-                    """
-                    DELETE FROM kv_store_history
-                    WHERE key = ? AND shared = ? AND id NOT IN (
-                        SELECT id FROM kv_store_history WHERE key = ? AND shared = ?
-                        ORDER BY id DESC LIMIT ?
-                    )
-                    """,
-                    (key, int(shared), key, int(shared), HISTORY_KEEP),
-                )
+                prune_history(conn)
 
             new_version = current_version + 1
             conn.execute(
@@ -173,3 +199,24 @@ def list_keys(prefix: str, shared: bool) -> list[str]:
             (f"{prefix}%", int(shared)),
         ).fetchall()
     return [r["key"] for r in rows]
+
+
+def get_history_value(history_id: int) -> dict | None:
+    """Uma versão anterior completa (descompactada), para recuperar dados."""
+    with get_conn() as conn:
+        row = conn.execute(
+            "SELECT id, key, shared, version, value, compressed, updated_at, replaced_at "
+            "FROM kv_store_history WHERE id = ?",
+            (history_id,),
+        ).fetchone()
+    if row is None:
+        return None
+    return {
+        "id": row["id"],
+        "key": row["key"],
+        "shared": bool(row["shared"]),
+        "version": row["version"],
+        "value": decompress_value(row["value"], row["compressed"]),
+        "updatedAt": row["updated_at"],
+        "replacedAt": row["replaced_at"],
+    }
