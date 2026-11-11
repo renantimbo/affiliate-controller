@@ -64,6 +64,32 @@ export default function DashboardView({ data, setData, onOpenCampaignHistory }) 
     [campaignTotals],
   );
 
+  // Produtos ativos com os totais de todo o histórico. "Dias ativa" = dias em que a
+  // campanha rodou de fato (teve impressão ou gasto).
+  const activeProducts = useMemo(
+    () => campaigns
+      .filter((c) => c.status === 'ativo')
+      .map((c) => {
+        const t = { impressions: 0, clicks: 0, cost: 0, conversions: 0, revenue: 0, days: 0 };
+        (c.history || []).forEach((r) => {
+          const cost = rowCost(r);
+          t.impressions += num(r.impressions);
+          t.clicks += num(r.clicks);
+          t.cost += cost;
+          t.conversions += num(r.conversions);
+          t.revenue += rowRevenue(r);
+          if (cost > 0 || num(r.impressions) > 0) t.days += 1;
+        });
+        return { id: c.id, name: c.name || 'Sem nome', ...t };
+      })
+      .sort((x, y) => y.cost - x.cost),
+    [campaigns],
+  );
+  const activeSum = activeProducts.reduce((a, p) => ({
+    impressions: a.impressions + p.impressions, clicks: a.clicks + p.clicks, cost: a.cost + p.cost,
+    conversions: a.conversions + p.conversions, revenue: a.revenue + p.revenue,
+  }), { impressions: 0, clicks: 0, cost: 0, conversions: 0, revenue: 0 });
+
   const grand = campaignTotals.reduce((a, c) => ({ cost: a.cost + c.cost, revenue: a.revenue + c.revenue, profit: a.profit + c.profit }), { cost: 0, revenue: 0, profit: 0 });
   const grandRoi = grand.cost > 0 ? grand.profit / grand.cost : null;
 
@@ -256,6 +282,49 @@ export default function DashboardView({ data, setData, onOpenCampaignHistory }) 
                       <td className={`mono ${c.roi >= 0 ? 'pos' : 'neg'}`}>{fmtPct(c.roi)}</td>
                     </tr>
                   ))}
+                </tbody>
+              </table>
+            </div>
+          </div>
+
+          <div className="ec-card">
+            <div className="ec-card-title">Produtos ativos ({activeProducts.length})</div>
+            <p className="ec-field-hint" style={{ marginBottom: 8 }}>
+              Totais de todo o período de cada produto ativo. Dias ativa = dias em que a campanha teve impressão ou gasto.
+            </p>
+            <div className="ec-table-wrap">
+              <table className="ec-table">
+                <thead><tr><th>Produto</th><th>Dias ativa</th><th>Impressões</th><th>Cliques</th><th>Custo</th><th>Conversões</th><th>Valor conv.</th><th>Custo/conv.</th></tr></thead>
+                <tbody>
+                  {activeProducts.map((p) => (
+                    <tr key={p.id}>
+                      <td>
+                        {onOpenCampaignHistory ? (
+                          <button type="button" className="ec-daily-campaign" onClick={() => onOpenCampaignHistory(p.id)} title="Abrir o histórico desta campanha">{p.name}</button>
+                        ) : p.name}
+                      </td>
+                      <td className="mono">{fmtNum(p.days)}</td>
+                      <td className="mono">{fmtNum(p.impressions)}</td>
+                      <td className="mono">{fmtNum(p.clicks)}</td>
+                      <td className="mono">{money(p.cost)}</td>
+                      <td className="mono">{fmtNum(p.conversions)}</td>
+                      <td className="mono">{money(p.revenue)}</td>
+                      <td className="mono">{p.conversions > 0 ? money(p.cost / p.conversions) : '—'}</td>
+                    </tr>
+                  ))}
+                  {activeProducts.length === 0 && <tr><td colSpan={8} className="ec-table-empty">Nenhum produto ativo.</td></tr>}
+                  {activeProducts.length > 0 && (
+                    <tr className="is-current">
+                      <td>Total</td>
+                      <td className="mono">—</td>
+                      <td className="mono">{fmtNum(activeSum.impressions)}</td>
+                      <td className="mono">{fmtNum(activeSum.clicks)}</td>
+                      <td className="mono">{money(activeSum.cost)}</td>
+                      <td className="mono">{fmtNum(activeSum.conversions)}</td>
+                      <td className="mono">{money(activeSum.revenue)}</td>
+                      <td className="mono">{activeSum.conversions > 0 ? money(activeSum.cost / activeSum.conversions) : '—'}</td>
+                    </tr>
+                  )}
                 </tbody>
               </table>
             </div>
