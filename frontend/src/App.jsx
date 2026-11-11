@@ -95,6 +95,7 @@ export default function App() {
   const year = useMemo(() => periodTotals(tickerCampaigns, yearKey), [tickerCampaigns, yearKey]);
   const month = useMemo(() => periodTotals(tickerCampaigns, monthKey), [tickerCampaigns, monthKey]);
   const today = useMemo(() => periodTotals(tickerCampaigns, todayKey), [tickerCampaigns, todayKey]);
+  const activeCount = useMemo(() => tickerCampaigns.filter((c) => c.status === 'ativo').length, [tickerCampaigns]);
 
   const dashCur = data.settings.dashCurrency || 'US$';
   const tickerMoney = (v) => fmtMoney(toDisplayValue(v, dashCur, data.settings.usdRate), dashCur);
@@ -187,6 +188,13 @@ export default function App() {
               <div className="ec-ticker-item"><span>Cliques</span><strong>{fmtNum(today.clicks)}</strong></div>
               <div className="ec-ticker-divider" />
               <div className="ec-ticker-item"><span>Impressões</span><strong>{fmtNum(today.impressions)}</strong></div>
+            </div>
+          </div>
+          <div className="ec-ticker-sep" />
+          <div className="ec-ticker-group">
+            <span className="ec-ticker-group-label">Campanhas</span>
+            <div className="ec-ticker-group-items">
+              <div className="ec-ticker-item"><span>Ativas</span><strong className="profit">{fmtNum(activeCount)}</strong></div>
             </div>
           </div>
         </div>
