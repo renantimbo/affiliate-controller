@@ -10,7 +10,7 @@ import {
 import { MONTHS, num, round2, fmtMoney, fmtPct, fmtNum, fmtDateBR } from '../format';
 import { toDisplayValue, resolveUsdRate, fetchUsdRate } from '../currency';
 import { campaignMetrics, rowCost, rowRevenue, monthlyTotals, currentMonthKey } from '../metrics';
-import { isIgnoredCampaignName } from '../googleAdsSync';
+import { isIgnoredCampaignName, campaignStartIso, isoLocalDate } from '../googleAdsSync';
 import Field from '../components/Field.jsx';
 import StatCard from '../components/StatCard.jsx';
 
@@ -64,13 +64,14 @@ export default function DashboardView({ data, setData, onOpenCampaignHistory }) 
     [campaignTotals],
   );
 
-  // Produtos ativos com os totais de todo o histórico. "Dias ativa" = dias em que a
-  // campanha rodou de fato (teve impressão ou gasto).
+  // Produtos ativos com os totais de todo o histórico. "Dias ativa" = dias corridos
+  // desde a data de início da campanha até hoje (contando o dia de início).
+  const todayIso = isoLocalDate(new Date());
   const activeProducts = useMemo(
     () => campaigns
       .filter((c) => c.status === 'ativo')
       .map((c) => {
-        const t = { impressions: 0, clicks: 0, cost: 0, conversions: 0, revenue: 0, days: 0 };
+        const t = { impressions: 0, clicks: 0, cost: 0, conversions: 0, revenue: 0 };
         (c.history || []).forEach((r) => {
           const cost = rowCost(r);
           t.impressions += num(r.impressions);
@@ -78,12 +79,15 @@ export default function DashboardView({ data, setData, onOpenCampaignHistory }) 
           t.cost += cost;
           t.conversions += num(r.conversions);
           t.revenue += rowRevenue(r);
-          if (cost > 0 || num(r.impressions) > 0) t.days += 1;
         });
-        return { id: c.id, name: c.name || 'Sem nome', ...t };
+        const startIso = campaignStartIso(c);
+        const days = startIso
+          ? Math.max(1, Math.round((new Date(`${todayIso}T00:00:00`) - new Date(`${startIso}T00:00:00`)) / 86400000) + 1)
+          : null;
+        return { id: c.id, name: c.name || 'Sem nome', ...t, days };
       })
       .sort((x, y) => y.cost - x.cost),
-    [campaigns],
+    [campaigns, todayIso],
   );
   const activeSum = activeProducts.reduce((a, p) => ({
     impressions: a.impressions + p.impressions, clicks: a.clicks + p.clicks, cost: a.cost + p.cost,
@@ -290,7 +294,7 @@ export default function DashboardView({ data, setData, onOpenCampaignHistory }) 
           <div className="ec-card">
             <div className="ec-card-title">Produtos ativos ({activeProducts.length})</div>
             <p className="ec-field-hint" style={{ marginBottom: 8 }}>
-              Totais de todo o período de cada produto ativo. Dias ativa = dias em que a campanha teve impressão ou gasto.
+              Totais de todo o período de cada produto ativo. Dias ativa = dias corridos desde a data de início da campanha.
             </p>
             <div className="ec-table-wrap">
               <table className="ec-table">
@@ -303,7 +307,7 @@ export default function DashboardView({ data, setData, onOpenCampaignHistory }) 
                           <button type="button" className="ec-daily-campaign" onClick={() => onOpenCampaignHistory(p.id)} title="Abrir o histórico desta campanha">{p.name}</button>
                         ) : p.name}
                       </td>
-                      <td className="mono">{fmtNum(p.days)}</td>
+                      <td className="mono">{p.days === null ? '—' : fmtNum(p.days)}</td>
                       <td className="mono">{fmtNum(p.impressions)}</td>
                       <td className="mono">{fmtNum(p.clicks)}</td>
                       <td className="mono">{money(p.cost)}</td>
