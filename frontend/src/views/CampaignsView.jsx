@@ -1,6 +1,6 @@
 import { useState, useMemo, useRef, useEffect } from 'react';
 import {
-  Trash2, CalendarDays,
+  Trash2, CalendarDays, ChevronDown, ChevronRight,
   RefreshCw, Loader2, Package,
 } from 'lucide-react';
 import { fmtTimestampBR, fmtMoney, fmtPct } from '../format';
@@ -29,6 +29,7 @@ export default function CampaignsView({
   const [discoveryMsg, setDiscoveryMsg] = useState('');
   const [busy, setBusy] = useState({});
   const [msgs, setMsgs] = useState({});
+  const [showSuspended, setShowSuspended] = useState(false);
   const hasRun = useRef(false);
   const hasCleaned = useRef(false);
 
@@ -198,10 +199,17 @@ export default function CampaignsView({
     }
   };
 
-  // Campanha de conta suspensa não aparece: a conta suspende tudo dela junto,
-  // independentemente do status individual de cada campanha.
+  // Campanhas de conta suspensa ficam numa seção à parte (recolhida): a conta
+  // suspende tudo dela junto, mas o histórico continua acessível para ajustes
+  // manuais (ex.: relançar vendas).
   const visibleCampaigns = useMemo(
     () => campaigns.filter(isAccountActive),
+    [campaigns],
+  );
+  const suspendedCampaigns = useMemo(
+    () => campaigns
+      .filter((c) => !isAccountActive(c))
+      .sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0)),
     [campaigns],
   );
 
@@ -229,6 +237,38 @@ export default function CampaignsView({
       hasActive(b) - hasActive(a) || a.label.localeCompare(b.label, 'pt-BR')
     ));
   }, [sortedCampaigns, connections]);
+
+  const renderCard = (c) => {
+    const m = campaignMetrics(c);
+    const sym = currencySymbol(c.currency);
+    return (
+      <div key={c.id} className="ec-product-card">
+        <div className="ec-product-top">
+          <span className={`ec-status-tag ${c.status}`} title="Status sincronizado do Google Ads">{STATUS_LABELS[c.status] || STATUS_LABELS.pausado}</span>
+        </div>
+        <h3>{c.name || 'Sem nome'}</h3>
+        <p className="ec-product-created">Criada em {fmtTimestampBR(c.createdAt)}</p>
+        <div className="ec-product-meta">
+          <span>Investido <strong>{fmtMoney(m.cost, sym)}</strong></span>
+          <span>Faturado <strong>{fmtMoney(m.revenue, sym)}</strong></span>
+        </div>
+        <div className="ec-product-meta">
+          <span>Resultado <strong>{fmtMoney(m.profit, sym)}</strong></span>
+          <span>ROI <strong>{fmtPct(m.roi)}</strong></span>
+        </div>
+        <div className="ec-product-actions">
+          <button type="button" className="ec-btn ec-btn-ghost ec-btn-xs" onClick={() => refreshOne(c)} disabled={busy[c.id]} title="Buscar dados no Google Ads desde a criação da campanha">
+            {busy[c.id] ? <Loader2 size={12} className="ec-spin" /> : <RefreshCw size={12} />} Atualizar
+          </button>
+          <button type="button" className="ec-btn ec-btn-ghost ec-btn-xs" onClick={() => setHistoryId(c.id)} title="Histórico diário de desempenho">
+            <CalendarDays size={12} /> Histórico{c.history?.length ? ` (${c.history.length})` : ''}
+          </button>
+          <button type="button" className="ec-btn ec-btn-ghost ec-btn-xs ec-danger" onClick={() => remove(c.id)} title="Remover campanha"><Trash2 size={12} /></button>
+        </div>
+        {msgs[c.id] && <p className="ec-field-hint">{msgs[c.id]}</p>}
+      </div>
+    );
+  };
 
   if (historyCampaign) {
     return <CampaignHistory campaign={historyCampaign} commit={commit} onBack={() => setHistoryId(null)} />;
@@ -273,40 +313,27 @@ export default function CampaignsView({
               <span className="ec-field-hint">{group.items.length} campanha(s)</span>
             </div>
             <div className="ec-product-grid">
-              {group.items.map((c) => {
-                const m = campaignMetrics(c);
-                const sym = currencySymbol(c.currency);
-                return (
-                  <div key={c.id} className="ec-product-card">
-                    <div className="ec-product-top">
-                      <span className={`ec-status-tag ${c.status}`} title="Status sincronizado do Google Ads">{STATUS_LABELS[c.status] || STATUS_LABELS.pausado}</span>
-                    </div>
-                    <h3>{c.name || 'Sem nome'}</h3>
-                    <p className="ec-product-created">Criada em {fmtTimestampBR(c.createdAt)}</p>
-                    <div className="ec-product-meta">
-                      <span>Investido <strong>{fmtMoney(m.cost, sym)}</strong></span>
-                      <span>Faturado <strong>{fmtMoney(m.revenue, sym)}</strong></span>
-                    </div>
-                    <div className="ec-product-meta">
-                      <span>Resultado <strong>{fmtMoney(m.profit, sym)}</strong></span>
-                      <span>ROI <strong>{fmtPct(m.roi)}</strong></span>
-                    </div>
-                    <div className="ec-product-actions">
-                      <button type="button" className="ec-btn ec-btn-ghost ec-btn-xs" onClick={() => refreshOne(c)} disabled={busy[c.id]} title="Buscar dados no Google Ads desde a criação da campanha">
-                        {busy[c.id] ? <Loader2 size={12} className="ec-spin" /> : <RefreshCw size={12} />} Atualizar
-                      </button>
-                      <button type="button" className="ec-btn ec-btn-ghost ec-btn-xs" onClick={() => setHistoryId(c.id)} title="Histórico diário de desempenho">
-                        <CalendarDays size={12} /> Histórico{c.history?.length ? ` (${c.history.length})` : ''}
-                      </button>
-                      <button type="button" className="ec-btn ec-btn-ghost ec-btn-xs ec-danger" onClick={() => remove(c.id)} title="Remover campanha"><Trash2 size={12} /></button>
-                    </div>
-                    {msgs[c.id] && <p className="ec-field-hint">{msgs[c.id]}</p>}
-                  </div>
-                );
-              })}
+              {group.items.map(renderCard)}
             </div>
           </div>
         ))
+      )}
+
+      {suspendedCampaigns.length > 0 && (
+        <div className="ec-product-mcc-group" style={{ marginBottom: 22 }}>
+          <div className="ec-card-title-row">
+            <button
+              type="button"
+              className="ec-btn ec-btn-ghost ec-btn-xs"
+              onClick={() => setShowSuspended((v) => !v)}
+              aria-expanded={showSuspended}
+            >
+              {showSuspended ? <ChevronDown size={14} /> : <ChevronRight size={14} />} Contas suspensas
+            </button>
+            <span className="ec-field-hint">{suspendedCampaigns.length} campanha(s) — abra o Histórico para relançar vendas</span>
+          </div>
+          {showSuspended && <div className="ec-product-grid">{suspendedCampaigns.map(renderCard)}</div>}
+        </div>
       )}
     </div>
   );
