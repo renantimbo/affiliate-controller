@@ -4,8 +4,8 @@ import {
   RefreshCw, Loader2,
 } from 'lucide-react';
 import {
-  ResponsiveContainer, BarChart, Bar, LineChart, Line, XAxis, YAxis,
-  CartesianGrid, Tooltip, ReferenceLine, Cell,
+  ResponsiveContainer, LineChart, Line, XAxis, YAxis,
+  CartesianGrid, Tooltip,
 } from 'recharts';
 import { MONTHS, num, round2, fmtMoney, fmtPct, fmtNum, fmtDateBR } from '../format';
 import { toDisplayValue, resolveUsdRate, fetchUsdRate } from '../currency';
@@ -50,18 +50,12 @@ export default function DashboardView({ data, setData, onOpenCampaignHistory }) 
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [cur]);
 
+  // Ordenado do maior para o menor ROI; campanhas sem custo (ROI indefinido) vão por último.
   const campaignTotals = useMemo(
-    () => campaigns.map((c) => ({ ...c, ...campaignMetrics(c) })),
-    [campaigns],
-  );
-
-  // Só entram no gráfico campanhas com custo ou faturamento (senão a barra fica vazia/sem sentido);
-  // ordenadas do melhor pro pior ROI, que é bem mais fácil de ler do que a ordem de criação.
-  const chartCampaigns = useMemo(
-    () => campaignTotals
-      .filter((c) => c.cost > 0 || c.revenue > 0)
+    () => campaigns
+      .map((c) => ({ ...c, ...campaignMetrics(c) }))
       .sort((a, b) => (b.roi ?? -Infinity) - (a.roi ?? -Infinity)),
-    [campaignTotals],
+    [campaigns],
   );
 
   // Produtos ativos com os totais de todo o histórico. "Dias ativa" = dias corridos
@@ -170,63 +164,6 @@ export default function DashboardView({ data, setData, onOpenCampaignHistory }) 
         <div className="ec-empty"><Package size={24} /><p>Conecte uma conta em Google Ads → Contas para ver os resultados aqui.</p></div>
       ) : (
         <>
-          <div className="ec-card">
-            <div className="ec-card-title">ROI por campanha</div>
-            <p className="ec-field-hint" style={{ marginBottom: 8 }}>
-              {chartCampaigns.length} campanha(s) com dados, do melhor pro pior ROI. Clique em uma barra para abrir o histórico.
-            </p>
-            {chartCampaigns.length === 0 ? (
-              <div className="ec-empty"><p>Nenhuma campanha com custo ou faturamento registrado ainda.</p></div>
-            ) : (
-              <div className="ec-chart-wrap ec-chart-wrap-clickable" style={{ maxHeight: 480, overflowY: 'auto' }}>
-                <ResponsiveContainer width="100%" height={Math.max(180, chartCampaigns.length * 32)}>
-                  <BarChart data={chartCampaigns} layout="vertical" margin={{ left: 8, right: 24, top: 4, bottom: 4 }}>
-                    <CartesianGrid strokeDasharray="3 3" stroke="#2B2F3A" horizontal={false} />
-                    <XAxis
-                      type="number"
-                      domain={[-1, 1]}
-                      ticks={[-1, -0.5, 0, 0.5, 1]}
-                      allowDataOverflow
-                      tickFormatter={(v) => `${(v * 100).toFixed(0)}%`}
-                      stroke="#5B6170"
-                      fontSize={11}
-                    />
-                    <YAxis
-                      type="category"
-                      dataKey="name"
-                      width={140}
-                      stroke="#8B92A0"
-                      fontSize={11}
-                      tickFormatter={(name) => (name.length > 20 ? `${name.slice(0, 20)}…` : name)}
-                    />
-                    <Tooltip
-                      formatter={(v) => fmtPct(v)}
-                      contentStyle={{
-                        background: '#1B1E25',
-                        border: '1px solid #2B2F3A',
-                        borderRadius: 8,
-                        fontSize: 12,
-                        color: '#ECEEF1',
-                      }}
-                      labelStyle={{ color: '#ECEEF1' }}
-                      itemStyle={{ color: '#ECEEF1' }}
-                    />
-                    <ReferenceLine x={0} stroke="#5B6170" />
-                    <Bar
-                      dataKey="roi"
-                      radius={[0, 4, 4, 0]}
-                      cursor="pointer"
-                      barSize={18}
-                      onClick={(entry) => entry?.id && onOpenCampaignHistory?.(entry.id)}
-                    >
-                      {chartCampaigns.map((c, i) => <Cell key={c.id || i} fill={c.roi >= 0 ? '#36B37E' : '#FF6B5C'} />)}
-                    </Bar>
-                  </BarChart>
-                </ResponsiveContainer>
-              </div>
-            )}
-          </div>
-
           {monthly.length > 0 && (
             <div className="ec-card">
               <div className="ec-card-title">Custo vs. faturamento por mês</div>
