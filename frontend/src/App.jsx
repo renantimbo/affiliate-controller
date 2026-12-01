@@ -4,7 +4,7 @@ import {
   Rocket, Loader2, Plug, LogOut, CalendarDays, Boxes, Network,
 } from 'lucide-react';
 import { fmtMoney, fmtPct, fmtNum, MONTHS } from './format';
-import { toDisplayValue } from './currency';
+import { toDisplayValue, campaignsInBRL, foreignCurrencies, fetchRatesToBRL } from './currency';
 import { periodTotals, currentMonthKey, rowCost, rowRevenue } from './metrics';
 import { removeIgnoredCampaigns, isoLocalDate } from './googleAdsSync';
 import { useAppData } from './hooks/useAppData';
@@ -77,7 +77,35 @@ export default function App() {
   }, [refreshAuth]);
 
   // Mesmo recorte do Dashboard: campanhas "aquecimento" não entram nos totais.
-  const tickerCampaigns = useMemo(() => removeIgnoredCampaigns(data.campaigns), [data.campaigns]);
+  // Valores convertidos para reais antes de somar (contas em outra moeda).
+  const { campaigns: tickerCampaigns, missing: missingRates } = useMemo(
+    () => campaignsInBRL(removeIgnoredCampaigns(data.campaigns), data.settings),
+    [data.campaigns, data.settings],
+  );
+
+  // Cotação das moedas estrangeiras usadas pelas campanhas: busca ao abrir o app
+  // quando falta alguma ou a última busca tem mais de 12 horas.
+  const foreignKey = foreignCurrencies(data.campaigns).join(',');
+  useEffect(() => {
+    if (!foreignKey) return;
+    const codes = foreignKey.split(',');
+    const { fxRates = {}, fxRatesAt = 0 } = data.settings;
+    const stale = Date.now() - fxRatesAt > 12 * 3600 * 1000;
+    if (!stale && codes.every((c) => fxRates[c] > 0)) return;
+    fetchRatesToBRL(codes).then((rates) => {
+      if (!Object.keys(rates).length) return;
+      setData((d) => ({
+        ...d,
+        settings: {
+          ...d.settings,
+          fxRates: { ...(d.settings.fxRates || {}), ...rates },
+          fxRatesAt: Date.now(),
+          ...(rates.USD ? { usdRate: rates.USD } : {}),
+        },
+      }));
+    }).catch(() => { /* tenta de novo na próxima abertura */ });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [foreignKey]);
 
   // Ano, mês e dia correntes no fuso local (as chaves mudam sozinhas na virada).
   const todayKey = isoLocalDate(new Date());
@@ -224,6 +252,14 @@ export default function App() {
           <div className="ec-card" style={{ marginBottom: 12, display: 'flex', justifyContent: 'space-between', gap: 12 }}>
             <p className="ec-field-hint" style={{ color: 'var(--loss)' }}>{authNotice}</p>
             <button type="button" className="ec-btn ec-btn-ghost ec-btn-xs" onClick={dismissNotice}>Fechar</button>
+          </div>
+        )}
+        {missingRates.length > 0 && (
+          <div className="ec-card" style={{ marginBottom: 12 }}>
+            <p className="ec-field-hint" style={{ color: 'var(--loss)' }}>
+              Sem cotação para {missingRates.join(', ')}: os valores dessas campanhas estão somados sem conversão
+              para reais. Recarregue a página para tentar buscar a cotação de novo.
+            </p>
           </div>
         )}
         {dataNotice && (

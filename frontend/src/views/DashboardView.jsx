@@ -8,7 +8,7 @@ import {
   CartesianGrid, Tooltip,
 } from 'recharts';
 import { MONTHS, num, round2, fmtMoney, fmtPct, fmtNum, fmtDateBR } from '../format';
-import { toDisplayValue, resolveUsdRate, fetchUsdRate } from '../currency';
+import { toDisplayValue, resolveUsdRate, fetchUsdRate, campaignsInBRL } from '../currency';
 import { campaignMetrics, rowCost, rowRevenue, monthlyTotals, currentMonthKey } from '../metrics';
 import { isIgnoredCampaignName, campaignStartIso, isoLocalDate } from '../googleAdsSync';
 import Field from '../components/Field.jsx';
@@ -18,9 +18,13 @@ import StatCard from '../components/StatCard.jsx';
 export default function DashboardView({ data, setData, onOpenCampaignHistory }) {
   const { settings } = data;
   // Campanhas "aquecimento" nunca devem entrar nos totais/gráficos do dashboard.
+  // Valores convertidos para reais antes de somar (campanhas de contas em outra moeda).
   const campaigns = useMemo(
-    () => data.campaigns.filter((c) => !isIgnoredCampaignName(c.googleAdsLink?.campaignName || c.name)),
-    [data.campaigns],
+    () => campaignsInBRL(
+      data.campaigns.filter((c) => !isIgnoredCampaignName(c.googleAdsLink?.campaignName || c.name)),
+      settings,
+    ).campaigns,
+    [data.campaigns, settings],
   );
 
   const cur = settings.dashCurrency || 'US$';

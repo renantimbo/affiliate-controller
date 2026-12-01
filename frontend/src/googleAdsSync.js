@@ -8,8 +8,10 @@ import { emptyCampaign } from './campaign';
 export const BASE_CURRENCY = 'BRL';
 
 /** Símbolo de moeda a partir do código retornado pela conta Google Ads (BRL -> R$, resto -> $). */
+const CURRENCY_SYMBOLS = { BRL: 'R$', USD: 'US$', EUR: '€', GBP: '£' };
 export function currencySymbol(currency) {
-  return currency === 'BRL' ? 'R$' : '$';
+  const code = String(currency || 'BRL').toUpperCase();
+  return CURRENCY_SYMBOLS[code] || code;
 }
 
 const IGNORED_CAMPAIGN_NAMES = new Set(['aquecimento']);

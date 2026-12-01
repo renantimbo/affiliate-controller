@@ -1,7 +1,7 @@
 import { useMemo, useState } from 'react';
 import { ChevronDown, ChevronRight, CalendarDays } from 'lucide-react';
 import { num, fmtMoney, fmtPct, fmtNum, fmtDateBR } from '../format';
-import { toDisplayValue } from '../currency';
+import { toDisplayValue, campaignsInBRL } from '../currency';
 import { rowCost, rowRevenue } from '../metrics';
 import { currencySymbol, removeIgnoredCampaigns } from '../googleAdsSync';
 
@@ -27,19 +27,23 @@ export default function DailyView({ data, onOpenCampaignHistory }) {
 
   const days = useMemo(() => {
     const byDate = new Map();
-    removeIgnoredCampaigns(data.campaigns).forEach((c) => {
-      (c.history || []).forEach((r) => {
+    const original = removeIgnoredCampaigns(data.campaigns);
+    // Totais do dia somam os valores em reais; cada linha continua na moeda da campanha.
+    const inBRL = campaignsInBRL(original, data.settings).campaigns;
+    original.forEach((c, i) => {
+      const brlHistory = inBRL[i].history || [];
+      (c.history || []).forEach((r, j) => {
         if (!r.date || !hasActivity(r)) return;
         if (!byDate.has(r.date)) byDate.set(r.date, []);
-        byDate.get(r.date).push({ campaign: c, row: r });
+        byDate.get(r.date).push({ campaign: c, row: r, brl: brlHistory[j] || r });
       });
     });
     return Array.from(byDate.entries())
       .sort(([a], [b]) => b.localeCompare(a))
       .map(([date, items]) => {
-        const t = items.reduce((a, { row }) => ({
-          cost: a.cost + rowCost(row),
-          revenue: a.revenue + rowRevenue(row),
+        const t = items.reduce((a, { row, brl }) => ({
+          cost: a.cost + rowCost(brl),
+          revenue: a.revenue + rowRevenue(brl),
           clicks: a.clicks + num(row.clicks),
           impressions: a.impressions + num(row.impressions),
           conversions: a.conversions + num(row.conversions),
@@ -47,11 +51,11 @@ export default function DailyView({ data, onOpenCampaignHistory }) {
         const profit = t.revenue - t.cost;
         return {
           date,
-          items: items.sort((a, b) => rowCost(b.row) - rowCost(a.row)),
+          items: items.sort((a, b) => rowCost(b.brl) - rowCost(a.brl)),
           totals: { ...t, profit, roi: t.cost > 0 ? profit / t.cost : null },
         };
       });
-  }, [data.campaigns]);
+  }, [data.campaigns, data.settings]);
 
   const toggle = (date) => setOpen((prev) => {
     const next = new Set(prev);
