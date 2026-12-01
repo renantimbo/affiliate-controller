@@ -7,6 +7,10 @@ traduz resultados/erros em respostas HTTP. Todas as rotas exigem login.
 Gravações usam controle de versão otimista: o cliente manda a versão que leu
 (`baseVersion`) e, se outro cliente já gravou depois disso, a resposta é 409
 com o valor atual — nunca uma sobrescrita silenciosa.
+
+Chaves privadas (shared=false) são separadas por usuário: no banco ficam como
+"u{id}:{chave}", então cada login só lê e grava os próprios dados. O cliente
+continua usando a chave sem prefixo.
 """
 
 from fastapi import APIRouter, Depends, HTTPException
@@ -23,30 +27,46 @@ router = APIRouter(
 )
 
 
+def _scoped(key: str, shared: bool, user: dict) -> str:
+    return key if shared else repository.user_key(user["id"], key)
+
+
+def _unscoped(item: dict | None, key: str) -> dict | None:
+    """Devolve o item com a chave como o cliente pediu (sem o prefixo do usuário)."""
+    if item is not None:
+        item = {**item, "key": key}
+    return item
+
+
 @router.get("", response_model=KeyList)
-def list_keys(prefix: str = "", shared: bool = False):
-    return {"keys": repository.list_keys(prefix, shared), "prefix": prefix, "shared": shared}
+def list_keys(prefix: str = "", shared: bool = False, user: dict = Depends(get_current_user)):
+    scope = "" if shared else repository.user_key(user["id"], "")
+    keys = [k[len(scope):] for k in repository.list_keys(scope + prefix, shared)]
+    return {"keys": keys, "prefix": prefix, "shared": shared}
 
 
 @router.get("/{key}/history", response_model=list[HistoryEntry])
-def get_history(key: str, shared: bool = False, limit: int = 50):
-    return repository.list_history(key, shared, max(1, min(limit, 200)))
+def get_history(key: str, shared: bool = False, limit: int = 50, user: dict = Depends(get_current_user)):
+    rows = repository.list_history(_scoped(key, shared, user), shared, max(1, min(limit, 200)))
+    return [{**r, "key": key} if "key" in r else r for r in rows]
 
 
 @router.get("/{key}", response_model=StorageItem)
-def get_value(key: str, shared: bool = False):
-    item = repository.get_item(key, shared)
+def get_value(key: str, shared: bool = False, user: dict = Depends(get_current_user)):
+    item = repository.get_item(_scoped(key, shared, user), shared)
     if item is None:
         raise HTTPException(status_code=404, detail="chave não encontrada")
-    return item
+    return _unscoped(item, key)
 
 
 @router.put("/{key}", response_model=StorageItem)
 def set_value(key: str, payload: SetPayload, user: dict = Depends(get_current_user)):
     try:
-        return repository.set_item(
-            key, payload.value, payload.shared, payload.baseVersion, user_id=user["id"]
+        item = repository.set_item(
+            _scoped(key, payload.shared, user), payload.value, payload.shared,
+            payload.baseVersion, user_id=user["id"],
         )
+        return _unscoped(item, key)
     except repository.InvalidJSONError as exc:
         raise HTTPException(
             status_code=400, detail=f"value precisa ser uma string JSON válida: {exc}"
@@ -56,12 +76,12 @@ def set_value(key: str, payload: SetPayload, user: dict = Depends(get_current_us
             status_code=409,
             content={
                 "detail": "Os dados foram alterados em outra aba ou dispositivo.",
-                "current": exc.current,
+                "current": _unscoped(exc.current, key),
             },
         )
 
 
 @router.delete("/{key}", response_model=DeleteResult)
-def delete_value(key: str, shared: bool = False):
-    existed = repository.delete_item(key, shared)
+def delete_value(key: str, shared: bool = False, user: dict = Depends(get_current_user)):
+    existed = repository.delete_item(_scoped(key, shared, user), shared)
     return {"key": key, "deleted": existed, "shared": shared}

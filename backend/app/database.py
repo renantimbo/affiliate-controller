@@ -150,9 +150,44 @@ def init_db():
         if "user_id" not in oauth_cols:
             conn.execute("ALTER TABLE oauth_states ADD COLUMN user_id INTEGER")
 
+        _scope_private_keys(conn)
+
         conn.commit()
 
         # Depois de compactar as versões antigas, o arquivo só encolhe com VACUUM
         # (roda uma vez só, na subida em que a compactação acontece).
         if compacted:
             conn.execute("VACUUM")
+
+
+def _scope_private_keys(conn) -> None:
+    """
+    Migração única: antes, as chaves privadas eram globais (todos os logins viam
+    os mesmos dados). Agora são por usuário ("u{id}:{chave}"). Chaves antigas sem
+    prefixo — e suas versões anteriores — passam a ser do primeiro usuário
+    cadastrado, o dono original dos dados; os demais começam vazios.
+    """
+    owner = conn.execute("SELECT MIN(id) AS id FROM users").fetchone()
+    if not owner or owner["id"] is None:
+        return
+    prefix = f"u{int(owner['id'])}:"
+    legacy = [
+        row["key"]
+        for row in conn.execute("SELECT key FROM kv_store WHERE shared = 0")
+        if not _is_scoped(row["key"])
+    ]
+    for key in legacy:
+        taken = conn.execute(
+            "SELECT 1 FROM kv_store WHERE key = ? AND shared = 0", (prefix + key,)
+        ).fetchone()
+        if taken:
+            continue
+        conn.execute("UPDATE kv_store SET key = ? WHERE key = ? AND shared = 0", (prefix + key, key))
+        conn.execute(
+            "UPDATE kv_store_history SET key = ? WHERE key = ? AND shared = 0", (prefix + key, key)
+        )
+
+
+def _is_scoped(key: str) -> bool:
+    head, sep, _ = key.partition(":")
+    return bool(sep) and head.startswith("u") and head[1:].isdigit()

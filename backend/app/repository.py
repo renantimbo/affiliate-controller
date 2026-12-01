@@ -34,6 +34,11 @@ HISTORY_DAYS = 30
 HISTORY_MAX_PER_KEY = 1000
 
 
+def user_key(user_id: int, key: str) -> str:
+    """Chave privada de um usuário no banco ("u{id}:{chave}")."""
+    return f"u{int(user_id)}:{key}"
+
+
 def compress_value(value: str) -> bytes:
     return zlib.compress(value.encode("utf-8"), 6)
 
