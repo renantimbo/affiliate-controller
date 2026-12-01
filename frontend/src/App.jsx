@@ -1,7 +1,7 @@
 import { useMemo, useState, lazy, Suspense, useEffect } from 'react';
 import {
   Package, LayoutDashboard,
-  Rocket, Loader2, Plug, LogOut, CalendarDays,
+  Rocket, Loader2, Plug, LogOut, CalendarDays, Boxes,
 } from 'lucide-react';
 import { fmtMoney, fmtPct, fmtNum, MONTHS } from './format';
 import { toDisplayValue } from './currency';
@@ -16,10 +16,12 @@ import UserAvatar from './components/UserAvatar.jsx';
 
 const DashboardView = lazy(() => import('./views/DashboardView.jsx'));
 const DailyView = lazy(() => import('./views/DailyView.jsx'));
+const ProductsView = lazy(() => import('./views/ProductsView.jsx'));
 
 const MAIN_TABS = [
   { key: 'criacao', label: 'Campanhas', icon: Package },
   { key: 'diario', label: 'Diário', icon: CalendarDays },
+  { key: 'produtos', label: 'Produtos', icon: Boxes },
   { key: 'googleads', label: 'Google Ads', icon: Plug },
   { key: 'dashboard', label: 'Dashboard', icon: LayoutDashboard },
 ];
@@ -27,7 +29,7 @@ const MAIN_TABS = [
 function resolveNavFromUrl(tabParam) {
   const map = {
     criacao: 'criacao',
-    produtos: 'criacao',
+    produtos: 'produtos',
     googleads: 'googleads',
     contas: 'googleads',
     dashboard: 'dashboard',
@@ -151,6 +153,13 @@ export default function App() {
             </button>
             <button
               type="button"
+              className={`ec-tab ${section === 'produtos' ? 'is-active' : ''}`}
+              onClick={() => setSection('produtos')}
+            >
+              <Boxes size={14} /><span>Produtos</span>
+            </button>
+            <button
+              type="button"
               className={`ec-tab ${section === 'googleads' ? 'is-active' : ''}`}
               onClick={() => setSection('googleads')}
             >
@@ -231,6 +240,11 @@ export default function App() {
         {section === 'dashboard' && (
           <Suspense fallback={<div className="ec-empty"><Loader2 className="ec-spin" size={22} /><p>Carregando dashboard…</p></div>}>
             <DashboardView data={data} setData={setData} onOpenCampaignHistory={openCampaignHistory} />
+          </Suspense>
+        )}
+        {section === 'produtos' && (
+          <Suspense fallback={<div className="ec-empty"><Loader2 className="ec-spin" size={22} /><p>Carregando produtos…</p></div>}>
+            <ProductsView campaigns={data.campaigns} connections={connections} />
           </Suspense>
         )}
         {section === 'diario' && (
