@@ -1,7 +1,7 @@
 import { useMemo, useState, lazy, Suspense, useEffect } from 'react';
 import {
   Package, LayoutDashboard,
-  Rocket, Loader2, Plug, LogOut, CalendarDays, Boxes,
+  Rocket, Loader2, Plug, LogOut, CalendarDays, Boxes, Network,
 } from 'lucide-react';
 import { fmtMoney, fmtPct, fmtNum, MONTHS } from './format';
 import { toDisplayValue } from './currency';
@@ -17,11 +17,13 @@ import UserAvatar from './components/UserAvatar.jsx';
 const DashboardView = lazy(() => import('./views/DashboardView.jsx'));
 const DailyView = lazy(() => import('./views/DailyView.jsx'));
 const ProductsView = lazy(() => import('./views/ProductsView.jsx'));
+const ContingencyView = lazy(() => import('./views/ContingencyView.jsx'));
 
 const MAIN_TABS = [
   { key: 'criacao', label: 'Campanhas', icon: Package },
   { key: 'diario', label: 'Diário', icon: CalendarDays },
   { key: 'produtos', label: 'Produtos', icon: Boxes },
+  { key: 'contingencia', label: 'Contingência', icon: Network },
   { key: 'googleads', label: 'Google Ads', icon: Plug },
   { key: 'dashboard', label: 'Dashboard', icon: LayoutDashboard },
 ];
@@ -30,6 +32,7 @@ function resolveNavFromUrl(tabParam) {
   const map = {
     criacao: 'criacao',
     produtos: 'produtos',
+    contingencia: 'contingencia',
     googleads: 'googleads',
     contas: 'googleads',
     dashboard: 'dashboard',
@@ -160,6 +163,13 @@ export default function App() {
             </button>
             <button
               type="button"
+              className={`ec-tab ${section === 'contingencia' ? 'is-active' : ''}`}
+              onClick={() => setSection('contingencia')}
+            >
+              <Network size={14} /><span>Contingência</span>
+            </button>
+            <button
+              type="button"
               className={`ec-tab ${section === 'googleads' ? 'is-active' : ''}`}
               onClick={() => setSection('googleads')}
             >
@@ -245,6 +255,11 @@ export default function App() {
         {section === 'produtos' && (
           <Suspense fallback={<div className="ec-empty"><Loader2 className="ec-spin" size={22} /><p>Carregando produtos…</p></div>}>
             <ProductsView campaigns={data.campaigns} connections={connections} />
+          </Suspense>
+        )}
+        {section === 'contingencia' && (
+          <Suspense fallback={<div className="ec-empty"><Loader2 className="ec-spin" size={22} /><p>Carregando contingência…</p></div>}>
+            <ContingencyView data={data} commit={commit} connections={connections} onOpenCampaignHistory={openCampaignHistory} />
           </Suspense>
         )}
         {section === 'diario' && (
