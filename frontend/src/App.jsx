@@ -1,4 +1,4 @@
-import { useMemo, useState, lazy, Suspense, useEffect } from 'react';
+import { useMemo, useState, lazy, Suspense, useEffect, useRef } from 'react';
 import {
   Package, LayoutDashboard,
   Rocket, Loader2, Plug, LogOut, CalendarDays, Boxes, Network,
@@ -28,6 +28,16 @@ const MAIN_TABS = [
   { key: 'dashboard', label: 'Dashboard', icon: LayoutDashboard },
 ];
 
+/** Aba e campanha (histórico aberto) indicadas na URL atual. */
+function navFromUrl() {
+  const params = new URLSearchParams(window.location.search);
+  const sectionParam = params.get('section');
+  const section = sectionParam && MAIN_TABS.some((t) => t.key === sectionParam)
+    ? sectionParam
+    : resolveNavFromUrl(params.get('tab')) || 'criacao';
+  return { section, campaign: section === 'criacao' ? params.get('campaign') || null : null };
+}
+
 function resolveNavFromUrl(tabParam) {
   const map = {
     criacao: 'criacao',
@@ -50,26 +60,54 @@ export default function App() {
     data, setData, commit, loading: dataLoading, loadError: dataLoadError, reload: reloadData,
     notice: dataNotice, dismissNotice: dismissDataNotice,
   } = useAppData(!!user);
-  const [section, setSection] = useState('criacao');
-  const [focusCampaignId, setFocusCampaignId] = useState(null);
+  const [section, setSection] = useState(() => navFromUrl().section);
+  const [focusCampaignId, setFocusCampaignId] = useState(() => navFromUrl().campaign);
+
+  // Botão "Voltar"/"Avançar" do navegador: cada troca de aba (e a abertura do
+  // histórico de uma campanha) vira uma entrada no histórico do navegador, com a
+  // aba na URL (?section=...&campaign=...). Antes nada entrava no histórico e o
+  // "Voltar" saía do app, caindo na página de login do Google.
+  const fromPopRef = useRef(false);
+  const navRef = useRef({ section, campaign: focusCampaignId });
+  navRef.current = { section, campaign: section === 'criacao' ? focusCampaignId : null };
+  const firstNavRef = useRef(true);
+  useEffect(() => {
+    const onPop = () => {
+      const nav = navFromUrl();
+      // Só marca como "veio do Voltar" se algo muda (senão o efeito abaixo nem roda
+      // e a marca sobraria para a próxima navegação, que viraria replace).
+      if (nav.section !== navRef.current.section || nav.campaign !== navRef.current.campaign) {
+        fromPopRef.current = true;
+      }
+      setSection(nav.section);
+      setFocusCampaignId(nav.campaign);
+    };
+    window.addEventListener('popstate', onPop);
+    return () => window.removeEventListener('popstate', onPop);
+  }, []);
+  useEffect(() => {
+    const current = new URLSearchParams(window.location.search);
+    const first = firstNavRef.current;
+    const fromPop = fromPopRef.current;
+    firstNavRef.current = false;
+    fromPopRef.current = false;
+    // Na primeira vez mantém outros parâmetros da URL (ex.: retorno do Google).
+    const next = first ? new URLSearchParams(current) : new URLSearchParams();
+    next.set('section', section);
+    if (section === 'criacao' && focusCampaignId) next.set('campaign', focusCampaignId);
+    else next.delete('campaign');
+    if (next.toString() === current.toString()) return;
+    const url = `${window.location.pathname}?${next}`;
+    if (first || fromPop) window.history.replaceState({}, '', url);
+    else window.history.pushState({}, '', url);
+  }, [section, focusCampaignId]);
 
   useEffect(() => {
     const params = new URLSearchParams(window.location.search);
-    const sectionParam = params.get('section');
-    const urlTab = params.get('tab');
-
-    if (sectionParam && MAIN_TABS.some((t) => t.key === sectionParam)) {
-      setSection(sectionParam);
-    } else if (urlTab) {
-      const resolved = resolveNavFromUrl(urlTab);
-      if (resolved) setSection(resolved);
-    }
-
     if (params.get('link') === 'success') {
       setSection('googleads');
       params.delete('link');
       params.delete('tab');
-      params.delete('section');
       params.delete('sub');
       window.history.replaceState({}, '', window.location.pathname + (params.toString() ? `?${params}` : ''));
       refreshAuth();
