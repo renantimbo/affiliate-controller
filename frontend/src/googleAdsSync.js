@@ -62,9 +62,18 @@ export function mergeHistory(existing, imported, todayIso = isoLocalDate(new Dat
 /** Lista plana de campanhas descobertas numa conexão (todas as MCCs/contas, incluindo diretas). */
 export function flattenCampaigns(connection) {
   const out = [];
+  const mccs = connection.mccs || [];
+  const mccNameOf = (id) => {
+    const m = mccs.find((x) => x.mccId === id);
+    return m ? (m.name || `MCC ${id}`) : '';
+  };
   Object.entries(connection.accountsByMcc || {}).forEach(([mccKey, accounts]) => {
     (accounts || []).forEach((acc) => {
       const mccId = acc.mccId || (mccKey === '_standalone' ? acc.customerId : mccKey);
+      // Conta avulsa (ex.: suspensa e desvinculada) usa a MCC da conexão, se ela tiver só uma.
+      const mccName = mccKey === '_standalone'
+        ? (mccs.length === 1 ? mccNameOf(mccs[0].mccId) : '')
+        : mccNameOf(mccKey);
       (acc.campaigns || []).forEach((camp) => {
         out.push({
           connectionId: connection.id,
@@ -75,6 +84,7 @@ export function flattenCampaigns(connection) {
           campaignStatus: camp.status || '',
           campaignStartDate: camp.startDate || '',
           accountName: acc.name || '',
+          mccName,
           accountStatus: acc.status || '',
           currency: acc.currency || '',
         });
@@ -286,6 +296,10 @@ export function syncCampaignMeta(campaigns, discovered) {
     const createdAt = startDateToTimestamp(found.campaignStartDate) ?? c.createdAt;
     const currency = found.currency || c.currency;
     const accountStatus = found.accountStatus || c.accountStatus || '';
+    // Nome da conta/MCC guardado na campanha: assim aparece para qualquer login,
+    // mesmo quem não tem a conexão que enxerga essa conta.
+    const accountName = found.accountName || c.accountName || '';
+    const mccName = found.mccName || c.mccName || '';
     const googleAdsLink = {
       connectionId: found.connectionId,
       mccId: found.mccId,
@@ -297,8 +311,9 @@ export function syncCampaignMeta(campaigns, discovered) {
     if (
       status === c.status && createdAt === c.createdAt && currency === c.currency
       && accountStatus === c.accountStatus && !linkChanged
+      && accountName === (c.accountName || '') && mccName === (c.mccName || '')
     ) return c;
-    return { ...c, status, createdAt, currency, accountStatus, googleAdsLink };
+    return { ...c, status, createdAt, currency, accountStatus, accountName, mccName, googleAdsLink };
   });
 }
 
@@ -311,6 +326,8 @@ export function buildCampaignFromDiscovered(discovered) {
     createdAt: startDateToTimestamp(discovered.campaignStartDate) ?? Date.now(),
     currency: discovered.currency || '',
     accountStatus: discovered.accountStatus || '',
+    accountName: discovered.accountName || '',
+    mccName: discovered.mccName || '',
     googleAdsLink: {
       connectionId: discovered.connectionId,
       mccId: discovered.mccId,

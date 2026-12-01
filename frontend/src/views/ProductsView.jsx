@@ -64,9 +64,10 @@ export default function ProductsView({ campaigns, connections }) {
       const customerId = c.googleAdsLink?.customerId || c.googleAdsCustomerId || '';
       if (!byAccount.has(customerId)) {
         const acc = accounts.get(customerId);
-        const label = acc
-          ? [acc.mcc, acc.name].filter(Boolean).join(' · ')
-          : customerId ? `Conta ${customerId}` : 'Sem conta vinculada';
+        // Sem a conexão que enxerga a conta (ex.: outro login), usa o nome guardado na campanha.
+        const label = acc?.underMcc || !c.accountName
+          ? (acc ? [acc.mcc, acc.name].filter(Boolean).join(' · ') : customerId ? `Conta ${customerId}` : 'Sem conta vinculada')
+          : [c.mccName || acc?.mcc, c.accountName].filter(Boolean).join(' · ');
         byAccount.set(customerId, { key: customerId || 'sem-conta', label, suspended: false, products: new Map() });
       }
       const group = byAccount.get(customerId);
