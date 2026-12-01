@@ -125,7 +125,9 @@ export default function ProductsView({ campaigns, connections }) {
               <span className="ec-field-hint">{g.activeCount} ativo(s) · {g.products.length - g.activeCount} inativo(s)</span>
             </div>
             <div className="ec-table-wrap">
-              <table className="ec-table">
+              {/* Larguras fixas para as colunas ficarem alinhadas entre todas as contas. */}
+              <table className="ec-table" style={{ tableLayout: 'fixed', width: '100%' }}>
+                <colgroup><col style={{ width: '55%' }} /><col style={{ width: '25%' }} /><col style={{ width: '20%' }} /></colgroup>
                 <thead><tr><th>Produto</th><th>Plataforma</th><th>Status</th></tr></thead>
                 <tbody>
                   {g.products.map((p) => (
