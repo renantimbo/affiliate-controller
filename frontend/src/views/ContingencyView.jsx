@@ -5,17 +5,6 @@ import {
 import { removeIgnoredCampaigns, isAccountActive } from '../googleAdsSync';
 import { parseCampaignName } from './ProductsView.jsx';
 
-/**
- * E-mails de cada MCC (quem administra a MCC e em qual e-mail as contas dela
- * foram criadas). Valores iniciais; podem ser editados na própria aba e ficam
- * salvos em settings.contingency.
- */
-const DEFAULT_CONTINGENCY = {
-  MCC1: { manager: 'mcc1-manager@example.com', accountsEmail: 'mcc1-accounts@example.com' },
-  MCC2: { manager: 'mcc2-manager@example.com', accountsEmail: 'mcc2-accounts@example.com' },
-  MCC3: { manager: 'mcc3@example.com', accountsEmail: 'mcc3@example.com' },
-};
-
 const fmtCustomerId = (id) => {
   const d = String(id || '').replace(/\D/g, '');
   return d.length === 10 ? `${d.slice(0, 3)}-${d.slice(3, 6)}-${d.slice(6)}` : d;
@@ -108,9 +97,12 @@ export default function ContingencyView({ data, commit, connections, onOpenCampa
 
   const tree = useMemo(() => buildTree(data.campaigns, connections), [data.campaigns, connections]);
   const saved = data.settings.contingency || {};
+  // E-mails salvos pelo lápis (settings.contingency, por nome da MCC). Sem nada
+  // salvo, "Administrada por" usa o e-mail da conexão que enxerga a MCC; o e-mail
+  // de criação das contas não vem do Google Ads e fica para o usuário preencher.
   const emailsOf = (m) => ({
-    manager: saved[m.name]?.manager ?? DEFAULT_CONTINGENCY[m.name]?.manager ?? m.connectionEmail ?? '',
-    accountsEmail: saved[m.name]?.accountsEmail ?? DEFAULT_CONTINGENCY[m.name]?.accountsEmail ?? '',
+    manager: saved[m.name]?.manager || m.connectionEmail || '',
+    accountsEmail: saved[m.name]?.accountsEmail || '',
   });
 
   const toggle = (setter) => (key) => setter((prev) => {
